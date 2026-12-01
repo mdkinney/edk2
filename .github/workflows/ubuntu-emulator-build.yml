@@ -26,10 +26,10 @@ on:
         type: string
         default: 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
       linux-host-compiler:
-        description: Linux Host Compiler (e.g., clang, gcc)
+        description: Linux host compiler to use (e.g., gcc-13 or clang-22).
         required: false
         type: string
-        default: 'clang'
+        default: 'clang-22'
       python-version:
         description: The version of Python to use.
         required: true

@@ -16,12 +16,12 @@ on:
   workflow_dispatch:
     inputs:
       windows-runs-on:
-        description: Array of Windows runner labels.
+        description: Array of Windows runner labels; applied only to Windows test combinations.
         required: false
         type: string
         default: '["windows-2025","windows-2022"]'
       llvm-version-tuples:
-        description: Array of matching LLVM version tuples (vs, edk2, mingw).
+        description: Array of matching Windows LLVM version tuples (vs, edk2, mingw).
         required: false
         type: string
         default: >-
@@ -35,6 +35,27 @@ on:
         required: false
         type: string
         default: '["3.12","3.13","3.14","3.15"]'
+      linux-host-compilers:
+        description: JSON array of Linux host compilers; expanded separately from Windows tests.
+        required: false
+        type: string
+        default: '["gcc-13","clang-22"]'
+      linux-container-image:
+        description: Select the Linux build image.
+        required: false
+        type: choice
+        options:
+          - 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
+          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+      linux-container-image-qemu:
+        description: Select the Linux QEMU test image.
+        required: false
+        type: choice
+        options:
+          - 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
+          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
+        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
       enable-code-quality-tests:
         description: Enable Code Quality Tests.
         required: false
@@ -47,16 +68,6 @@ on:
         default: true
       enable-full-tests:
         description: Enable Stage 2 and later full package and platform tests.
-        required: false
-        type: boolean
-        default: true
-      enable-linux-clang-tests:
-        description: Enable Linux CLANG builds and tests.
-        required: false
-        type: boolean
-        default: true
-      enable-linux-gcc-tests:
-        description: Enable Linux GCC builds and tests.
         required: false
         type: boolean
         default: true
@@ -115,6 +126,7 @@ jobs:
         env:
           WINDOWS_RUNNERS: ${{ inputs.windows-runs-on }}
           PYTHON_VERSIONS: ${{ inputs.python-versions }}
+          LINUX_HOST_COMPILERS: ${{ inputs.linux-host-compilers }}
           LLVM_VERSION_TUPLES: ${{ inputs.llvm-version-tuples }}
         run: |
           python3 - <<'PY'
@@ -123,28 +135,64 @@ jobs:
 
           windows_runners = json.loads(os.environ["WINDOWS_RUNNERS"])
           python_versions = json.loads(os.environ["PYTHON_VERSIONS"])
+          linux_host_compilers = json.loads(os.environ["LINUX_HOST_COMPILERS"])
           llvm_version_tuples = json.loads(os.environ["LLVM_VERSION_TUPLES"])
 
           if not windows_runners or not python_versions or not llvm_version_tuples:
               raise SystemExit("Matrix inputs must be non-empty JSON arrays.")
 
-          matrix = {
-              "include": [
+          if not isinstance(linux_host_compilers, list) or not linux_host_compilers or any(
+              not isinstance(compiler, str) for compiler in linux_host_compilers
+          ):
+              raise SystemExit("LINUX_HOST_COMPILERS must be a non-empty JSON array of strings.")
+
+          windows_runners = list(dict.fromkeys(windows_runners))
+          python_versions = list(dict.fromkeys(python_versions))
+          linux_host_compilers = list(dict.fromkeys(linux_host_compilers))
+          llvm_version_tuples = list({
+              json.dumps(version_tuple, sort_keys=True): version_tuple
+              for version_tuple in llvm_version_tuples
+          }.values())
+
+          windows_matrix = [
                   {
+                      "test_scope": "Windows",
                       "windows_runner": windows_runner,
                       "python": python_version,
+                      "linux_host_compiler": "none",
+                      "run_windows_tests": True,
+                      "run_linux_tests": False,
+                      "run_code_quality_tests": False,
                       **llvm_version_tuple,
                   }
                   for windows_runner in windows_runners
                   for python_version in python_versions
                   for llvm_version_tuple in llvm_version_tuples
-              ]
-          }
+          ]
+          linux_matrix = []
+          for python_version in python_versions:
+              for linux_host_compiler in linux_host_compilers:
+                  if not linux_host_compiler:
+                      continue
+                  linux_matrix.append(
+                      {
+                          "test_scope": "Linux",
+                          "windows_runner": windows_runners[0],
+                          "python": python_version,
+                          "linux_host_compiler": linux_host_compiler,
+                          "run_windows_tests": False,
+                          "run_linux_tests": True,
+                          "run_code_quality_tests": not linux_matrix,
+                          **llvm_version_tuples[0],
+                      }
+                  )
+
+          matrix = {"include": windows_matrix + linux_matrix}
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"matrix={json.dumps(matrix)}\n")
           PY
   staged_build_dispatch:
-    name: Staged Build - ${{ matrix.windows_runner }} / LLVM ${{ matrix.vs }} / Python ${{ matrix.python }}
+    name: Staged Build - ${{ matrix.test_scope }} / ${{ matrix.windows_runner }} / LLVM ${{ matrix.vs }} / Python ${{ matrix.python }} / ${{ matrix.linux_host_compiler }}
     if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: prepare_staged_build_matrix
     strategy:
@@ -154,21 +202,21 @@ jobs:
     uses: ./.github/workflows/staged-build.yml
     with:
       linux-runs-on: 'ubuntu-24.04'
-      linux-container-image: 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
+      linux-container-image: ${{ inputs.linux-container-image }}
+      linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
       windows-qemu-installer-version: '2023.7.25'
       windows-runs-on: ${{ matrix.windows_runner }}
       vs-clang-llvm-version: ${{ matrix.vs }}
       edk2-clang-version: ${{ matrix.edk2 }}
       llvm-mingw-version: ${{ matrix.mingw }}
       python-version: ${{ matrix.python }}
-      enable-code-quality-tests: ${{ inputs.enable-code-quality-tests }}
+      linux-host-compiler: ${{ matrix.linux_host_compiler }}
+      enable-code-quality-tests: ${{ inputs.enable-code-quality-tests && matrix.run_code_quality_tests }}
       enable-basic-acceptance-tests: ${{ inputs.enable-basic-acceptance-tests }}
       enable-full-tests: ${{ inputs.enable-full-tests }}
-      enable-linux-clang-tests: ${{ inputs.enable-linux-clang-tests }}
-      enable-linux-gcc-tests: ${{ inputs.enable-linux-gcc-tests }}
-      enable-linux-gccnolto-tests: ${{ inputs.enable-linux-gccnolto-tests }}
-      enable-windows-visual-studio-tests: ${{ inputs.enable-windows-visual-studio-tests }}
-      enable-windows-clang-tests: ${{ inputs.enable-windows-clang-tests }}
+      enable-linux-gccnolto-tests: ${{ inputs.enable-linux-gccnolto-tests && matrix.run_linux_tests }}
+      enable-windows-visual-studio-tests: ${{ inputs.enable-windows-visual-studio-tests && matrix.run_windows_tests }}
+      enable-windows-clang-tests: ${{ inputs.enable-windows-clang-tests && matrix.run_windows_tests }}
       default-package-lists: ${{ inputs.default-package-lists }}
       skip-filter-list: ${{ inputs.skip-filter-list }}
       continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}
@@ -178,7 +226,8 @@ jobs:
     uses: ./.github/workflows/staged-build.yml
     with:
       linux-runs-on: 'ubuntu-24.04'
-      linux-container-image: 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
+      linux-container-image: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+      linux-container-image-qemu: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
       windows-qemu-installer-version: '2023.7.25'
       windows-runs-on: 'windows-2025'
       vs-clang-llvm-version: '22.1.8'
@@ -188,8 +237,6 @@ jobs:
       enable-code-quality-tests: true
       enable-basic-acceptance-tests: true
       enable-full-tests: true
-      enable-linux-clang-tests: true
-      enable-linux-gcc-tests: true
       enable-linux-gccnolto-tests: false
       enable-windows-visual-studio-tests: true
       enable-windows-clang-tests: true

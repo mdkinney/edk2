@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
+      linux-host-compiler:
+        description: Linux host compiler to use (e.g., gcc-13 or clang-22).
+        required: false
+        type: string
+        default: 'clang-22'
       python-version:
         description: The version of Python to use.
         required: true
@@ -78,6 +83,11 @@ on:
         required: false
         type: string
         default: 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
+      linux-host-compiler:
+        description: Linux host compiler to use (e.g., gcc-13 or clang-22).
+        required: false
+        type: string
+        default: 'clang-22'
       python-version:
         description: The version of Python to use.
         required: true
@@ -117,7 +127,7 @@ jobs:
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
-      linux-host-compiler: 'clang'
+      linux-host-compiler: ${{ inputs.linux-host-compiler }}
       python-version: ${{ inputs.python-version }}
       pip-requirements: ${{ inputs.pip-requirements }}
       stuart-ci-settings-file: ${{ inputs.stuart-ci-settings-file }}
@@ -135,7 +145,7 @@ jobs:
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
-      linux-host-compiler: 'clang'
+      linux-host-compiler: ${{ inputs.linux-host-compiler }}
       python-version: ${{ inputs.python-version }}
       pip-requirements: ${{ inputs.pip-requirements }}
       stuart-ci-settings-file: ${{ inputs.stuart-ci-settings-file }}
@@ -153,7 +163,7 @@ jobs:
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
-      linux-host-compiler: 'clang'
+      linux-host-compiler: ${{ inputs.linux-host-compiler }}
       python-version: ${{ inputs.python-version }}
       pip-requirements: ${{ inputs.pip-requirements }}
       stuart-ci-settings-file: ${{ inputs.stuart-ci-settings-file }}
@@ -172,7 +182,7 @@ jobs:
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
-      linux-host-compiler: 'clang'
+      linux-host-compiler: ${{ inputs.linux-host-compiler }}
       python-version: ${{ inputs.python-version }}
       pip-requirements: ${{ inputs.pip-requirements }}
       edk2-tools-build-params: '-t CLANGDWARF'

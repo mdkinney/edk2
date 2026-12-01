@@ -37,10 +37,10 @@ on:
         type: string
         default: 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
       linux-host-compiler:
-        description: Linux Host Compiler (e.g., clang, gcc)
+        description: Linux host compiler to use (e.g., gcc-13 or clang-22).
         required: false
         type: string
-        default: 'gcc'
+        default: 'gcc-13'
       python-version:
         description: The version of Python to use.
         required: true
@@ -105,10 +105,10 @@ on:
         type: string
         default: 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
       linux-host-compiler:
-        description: Linux Host Compiler (e.g., clang, gcc)
+        description: Linux host compiler to use (e.g., gcc-13 or clang-22).
         required: false
         type: string
-        default: 'gcc'
+        default: 'gcc-13'
       python-version:
         description: The version of Python to use.
         required: true

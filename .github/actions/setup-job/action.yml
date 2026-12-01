@@ -19,10 +19,10 @@ name: Setup Job
 description: Setup Environment for CI jobs
 inputs:
   linux-host-compiler:
-    description: Linux Host Compiler (e.g., clang, gcc)
+    description: Linux Host Compiler (e.g., gcc-13, clang-22)
     required: false
     type: string
-    default: 'clang'
+    default: 'clang-22'
   windows-installer:
     description: Windows compiler installer (e.g., edk2-clang, llvm, vs-clangpdb, or vs)
     required: false
@@ -61,12 +61,38 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Linux Set CC and CXX to CLANG
-      if: ${{ inputs.linux-host-compiler == 'clang' && runner.os == 'Linux' }}
+    - name: Linux Select GCC version
+      if: ${{ startsWith(inputs.linux-host-compiler, 'gcc-') && runner.os == 'Linux' }}
       shell: bash
+      env:
+        LINUX_HOST_COMPILER: ${{ inputs.linux-host-compiler }}
       run: |
-        echo CC=clang>> $GITHUB_ENV
-        echo CXX=clang++>> $GITHUB_ENV
+        gcc_version="${LINUX_HOST_COMPILER#gcc-}"
+        if ! sudo update-alternatives --set gcc "/usr/bin/gcc-${gcc_version}"; then
+          echo "::error::Could not select the configured Linux GCC version."
+          exit 1
+        fi
+        if ! gcc --version; then
+          echo "::error::Could not display the selected Linux GCC version."
+          exit 1
+        fi
+    - name: Linux Select Clang version
+      if: ${{ startsWith(inputs.linux-host-compiler, 'clang-') && runner.os == 'Linux' }}
+      shell: bash
+      env:
+        LINUX_HOST_COMPILER: ${{ inputs.linux-host-compiler }}
+      run: |
+        clang_version="${LINUX_HOST_COMPILER#clang-}"
+        clang_bin="/usr/lib/llvm-${clang_version}/bin"
+        if ! "${clang_bin}/clang" --version; then
+          echo "::error::Could not display the selected Linux Clang version."
+          exit 1
+        fi
+        echo "${clang_bin}" >> "$GITHUB_PATH"
+        echo "CLANG_BIN=${clang_bin}" >> "$GITHUB_ENV"
+        echo "CC=clang" >> "$GITHUB_ENV"
+        echo "CXX=clang++" >> "$GITHUB_ENV"
+        "${clang_bin}/clang" --version
     - name: Windows Setup Visual Studio Job
       if: ${{ inputs.windows-installer == 'vs' && runner.os == 'Windows' }}
       shell: cmd
