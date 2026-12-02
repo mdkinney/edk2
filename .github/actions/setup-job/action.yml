@@ -83,8 +83,8 @@ runs:
         LINUX_HOST_COMPILER: ${{ inputs.linux-host-compiler }}
       run: |
         clang_version="${LINUX_HOST_COMPILER#clang-}"
-        clang_bin="/usr/lib/llvm-${clang_version}/bin"
-        if ! "${clang_bin}/clang" --version; then
+        clang_bin="/usr/lib/llvm-${clang_version}/bin/"
+        if ! "${clang_bin}clang" --version; then
           echo "::error::Could not display the selected Linux Clang version."
           exit 1
         fi
@@ -92,7 +92,7 @@ runs:
         echo "CLANG_BIN=${clang_bin}" >> "$GITHUB_ENV"
         echo "CC=clang" >> "$GITHUB_ENV"
         echo "CXX=clang++" >> "$GITHUB_ENV"
-        "${clang_bin}/clang" --version
+        "${clang_bin}clang" --version
     - name: Windows Setup Visual Studio Job
       if: ${{ inputs.windows-installer == 'vs' && runner.os == 'Windows' }}
       shell: cmd
