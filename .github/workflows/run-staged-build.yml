@@ -114,6 +114,9 @@ jobs:
           WINDOWS_HOST_COMPILERS: ${{ inputs.windows-host-compilers }}
           PYTHON_VERSIONS: ${{ inputs.python-versions }}
           LINUX_HOST_COMPILERS: ${{ inputs.linux-host-compilers }}
+          ENABLE_CODE_QUALITY_TESTS: ${{ inputs.enable-code-quality-tests }}
+          ENABLE_BASIC_ACCEPTANCE_TESTS: ${{ inputs.enable-basic-acceptance-tests }}
+          ENABLE_FULL_TESTS: ${{ inputs.enable-full-tests }}
         run: |
           python3 - <<'PY'
           import json
@@ -123,6 +126,9 @@ jobs:
           windows_host_compilers = json.loads(os.environ["WINDOWS_HOST_COMPILERS"])
           python_versions = json.loads(os.environ["PYTHON_VERSIONS"])
           linux_host_compilers = json.loads(os.environ["LINUX_HOST_COMPILERS"])
+          enable_code_quality_tests = os.environ["ENABLE_CODE_QUALITY_TESTS"].lower() == "true"
+          enable_basic_acceptance_tests = os.environ["ENABLE_BASIC_ACCEPTANCE_TESTS"].lower() == "true"
+          enable_full_tests = os.environ["ENABLE_FULL_TESTS"].lower() == "true"
 
           if not windows_host_compilers or not python_versions:
               raise SystemExit("Matrix inputs must be non-empty JSON arrays.")
@@ -325,9 +331,9 @@ jobs:
                           "-" if combination[group_name] == "none" else combination[group_name]
                           for group_name in compiler_groups
                       ],
-                      "yes" if combination["run_basic_acceptance_tests"] else "no",
-                      "yes" if combination["run_full_tests"] else "no",
-                      "yes" if combination["run_code_quality_tests"] else "no",
+                      "yes" if enable_basic_acceptance_tests and combination["run_basic_acceptance_tests"] else "no",
+                      "yes" if enable_full_tests and combination["run_full_tests"] else "no",
+                      "yes" if enable_code_quality_tests and combination["run_code_quality_tests"] else "no",
                   ]
               )
           widths = [
