@@ -238,7 +238,6 @@ jobs:
                   )
                   for bundle_index in range(bundle_count):
                       combination = {
-                          "test_scope": "Compiler bundle",
                           "bundle": len(python_rows) + 1,
                           "python": python_version,
                           "windows_runner": windows_runner,
@@ -259,7 +258,6 @@ jobs:
                   if bundle_index >= len(python_rows):
                       python_rows.append(
                           {
-                              "test_scope": "Compiler bundle",
                               "bundle": len(python_rows) + 1,
                               "python": python_version,
                               "windows_runner": "-",
@@ -286,7 +284,6 @@ jobs:
           if not matrix_rows:
               matrix_rows.append(
                   {
-                      "test_scope": "Code Quality",
                       "bundle": 1,
                       "python": python_versions[0],
                       "windows_runner": "-",
@@ -306,7 +303,6 @@ jobs:
           print(f"Prepared {len(matrix['include'])} staged-build combinations:")
           headers = [
               "#",
-              "Scope",
               "Python",
               "Windows runner",
               "Linux GCC",
@@ -324,7 +320,6 @@ jobs:
               table_rows.append(
                   [
                       str(index),
-                      combination["test_scope"],
                       combination["python"],
                       combination["windows_runner"],
                       *[
