@@ -15,21 +15,12 @@ name: Run Staged Build
 on:
   workflow_dispatch:
     inputs:
-      windows-runs-on:
-        description: Array of Windows runner labels; applied only to Windows test combinations.
-        required: false
-        type: string
-        default: '["windows-2025","windows-2022"]'
-      llvm-version-tuples:
-        description: Array of matching Windows LLVM version tuples (vs, edk2, mingw).
+      windows-host-compilers:
+        description: JSON array of Windows host compiler selectors; none disables all Windows compiler tests.
         required: false
         type: string
         default: >-
-          [
-            {"vs":"20.1.8","edk2":"20.1.8.0","mingw":"20250709"},
-            {"vs":"22.1.8","edk2":"22.1.8.0","mingw":"20260616"},
-            {"vs":"23.1.6","edk2":"23.1.3.0","mingw":"20261117"}
-          ]
+          ["vs-2026","vs-2026-clang-22","edk2-clang-22","mingw-clang-22"]
       python-versions:
         description: Array of Python versions.
         required: false
@@ -76,16 +67,6 @@ on:
         required: false
         type: boolean
         default: false
-      enable-windows-visual-studio-tests:
-        description: Enable Windows Visual Studio builds and tests.
-        required: false
-        type: boolean
-        default: true
-      enable-windows-clang-tests:
-        description: Enable Windows CLANG builds and tests.
-        required: false
-        type: boolean
-        default: true
       default-package-lists:
         description: Default package lists to use if not set in Stage 0.
         required: false
@@ -124,75 +105,137 @@ jobs:
       - name: Generate matrix combinations
         id: generate
         env:
-          WINDOWS_RUNNERS: ${{ inputs.windows-runs-on }}
+          WINDOWS_HOST_COMPILERS: ${{ inputs.windows-host-compilers }}
           PYTHON_VERSIONS: ${{ inputs.python-versions }}
           LINUX_HOST_COMPILERS: ${{ inputs.linux-host-compilers }}
-          LLVM_VERSION_TUPLES: ${{ inputs.llvm-version-tuples }}
         run: |
           python3 - <<'PY'
           import json
           import os
 
-          windows_runners = json.loads(os.environ["WINDOWS_RUNNERS"])
+          windows_host_compilers = json.loads(os.environ["WINDOWS_HOST_COMPILERS"])
           python_versions = json.loads(os.environ["PYTHON_VERSIONS"])
           linux_host_compilers = json.loads(os.environ["LINUX_HOST_COMPILERS"])
-          llvm_version_tuples = json.loads(os.environ["LLVM_VERSION_TUPLES"])
 
-          if not windows_runners or not python_versions or not llvm_version_tuples:
+          if not windows_host_compilers or not python_versions:
               raise SystemExit("Matrix inputs must be non-empty JSON arrays.")
 
-          if not isinstance(linux_host_compilers, list) or not linux_host_compilers or any(
+          if not isinstance(windows_host_compilers, list) or any(
+              not isinstance(compiler, str) or not compiler for compiler in windows_host_compilers
+          ):
+              raise SystemExit("WINDOWS_HOST_COMPILERS must be a non-empty JSON array of strings.")
+
+          if not isinstance(linux_host_compilers, list) or any(
               not isinstance(compiler, str) for compiler in linux_host_compilers
           ):
-              raise SystemExit("LINUX_HOST_COMPILERS must be a non-empty JSON array of strings.")
+              raise SystemExit("LINUX_HOST_COMPILERS must be a JSON array of strings.")
 
-          windows_runners = list(dict.fromkeys(windows_runners))
+          windows_host_compilers = list(dict.fromkeys(windows_host_compilers))
           python_versions = list(dict.fromkeys(python_versions))
           linux_host_compilers = list(dict.fromkeys(linux_host_compilers))
-          llvm_version_tuples = list({
-              json.dumps(version_tuple, sort_keys=True): version_tuple
-              for version_tuple in llvm_version_tuples
-          }.values())
 
-          windows_matrix = [
-                  {
-                      "test_scope": "Windows",
-                      "windows_runner": windows_runner,
-                      "python": python_version,
-                      "linux_host_compiler": "none",
-                      "run_windows_tests": True,
-                      "run_linux_tests": False,
-                      "run_code_quality_tests": False,
-                      **llvm_version_tuple,
-                  }
-                  for windows_runner in windows_runners
-                  for python_version in python_versions
-                  for llvm_version_tuple in llvm_version_tuples
-          ]
+          supported_windows_host_compilers = {"vs-2022", "vs-2026"}
+          for compiler in ("vs-2022", "vs-2026", "edk2", "mingw"):
+              for version in ("20", "22", "23"):
+                  supported_windows_host_compilers.add(f"{compiler}-clang-{version}")
+
+          unknown_compilers = sorted(
+              set(windows_host_compilers) - supported_windows_host_compilers - {"none"}
+          )
+          if unknown_compilers:
+              raise SystemExit(
+                  f"Unknown Windows host compiler selector(s): {', '.join(unknown_compilers)}"
+              )
+
+          windows_matrix = []
+          for compiler in windows_host_compilers:
+              if compiler == "none":
+                  continue
+              for python_version in python_versions:
+                  windows_matrix.append(
+                      {
+                          "test_scope": "Windows",
+                          "windows_host_compiler": compiler,
+                          "python": python_version,
+                          "linux_host_compiler": "none",
+                          "run_linux_tests": False,
+                          "run_code_quality_tests": False,
+                          "run_basic_acceptance_tests": True,
+                          "run_full_tests": True,
+                      }
+                  )
           linux_matrix = []
           for python_version in python_versions:
               for linux_host_compiler in linux_host_compilers:
-                  if not linux_host_compiler:
+                  if not linux_host_compiler or linux_host_compiler == "none":
                       continue
                   linux_matrix.append(
                       {
                           "test_scope": "Linux",
-                          "windows_runner": windows_runners[0],
+                          "windows_host_compiler": "none",
                           "python": python_version,
                           "linux_host_compiler": linux_host_compiler,
-                          "run_windows_tests": False,
                           "run_linux_tests": True,
                           "run_code_quality_tests": not linux_matrix,
-                          **llvm_version_tuples[0],
+                          "run_basic_acceptance_tests": True,
+                          "run_full_tests": True,
                       }
                   )
 
-          matrix = {"include": windows_matrix + linux_matrix}
+          code_quality_matrix = []
+          if not linux_matrix:
+              code_quality_matrix.append(
+                  {
+                      "test_scope": "Code Quality",
+                      "windows_host_compiler": "none",
+                      "python": python_versions[0],
+                      "linux_host_compiler": "gcc-13",
+                      "run_linux_tests": False,
+                      "run_code_quality_tests": True,
+                      "run_basic_acceptance_tests": False,
+                      "run_full_tests": False,
+                  }
+              )
+
+          matrix = {"include": windows_matrix + linux_matrix + code_quality_matrix}
+          if not matrix["include"]:
+              raise SystemExit("At least one Windows or Linux host compiler must be selected.")
+
+          print(f"Prepared {len(matrix['include'])} staged-build combinations:")
+          headers = ["#", "Scope", "Python", "Windows host compiler", "Linux host compiler", "BAT", "FULL", "Code quality"]
+          table_rows = []
+          for index, combination in enumerate(matrix["include"], start=1):
+              if combination["test_scope"] == "Windows":
+                  windows_host_compiler = combination["windows_host_compiler"]
+                  linux_host_compiler = "-"
+              else:
+                  windows_host_compiler = "-"
+                  linux_host_compiler = combination["linux_host_compiler"]
+              table_rows.append(
+                  [
+                      str(index),
+                      combination["test_scope"],
+                      combination["python"],
+                      windows_host_compiler,
+                      linux_host_compiler,
+                      "yes" if combination["run_basic_acceptance_tests"] else "no",
+                      "yes" if combination["run_full_tests"] else "no",
+                      "yes" if combination["run_code_quality_tests"] else "no",
+                  ]
+              )
+          widths = [
+              max(len(headers[column]), *(len(row[column]) for row in table_rows))
+              for column in range(len(headers))
+          ]
+          print(" | ".join(header.ljust(widths[column]) for column, header in enumerate(headers)))
+          print("-+-".join("-" * width for width in widths))
+          for row in table_rows:
+              print(" | ".join(value.ljust(widths[column]) for column, value in enumerate(row)))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"matrix={json.dumps(matrix)}\n")
           PY
   staged_build_dispatch:
-    name: Staged Build - ${{ matrix.test_scope }} / ${{ matrix.windows_runner }} / LLVM ${{ matrix.vs }} / Python ${{ matrix.python }} / ${{ matrix.linux_host_compiler }}
+    name: Staged Build - ${{ matrix.test_scope }} / ${{ matrix.windows_host_compiler }} / Python ${{ matrix.python }} / ${{ matrix.linux_host_compiler }}
     if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: prepare_staged_build_matrix
     strategy:
@@ -205,40 +248,66 @@ jobs:
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
       windows-qemu-installer-version: '2023.7.25'
-      windows-runs-on: ${{ matrix.windows_runner }}
-      vs-clang-llvm-version: ${{ matrix.vs }}
-      edk2-clang-version: ${{ matrix.edk2 }}
-      llvm-mingw-version: ${{ matrix.mingw }}
+      windows-host-compiler: ${{ matrix.windows_host_compiler }}
       python-version: ${{ matrix.python }}
       linux-host-compiler: ${{ matrix.linux_host_compiler }}
       enable-code-quality-tests: ${{ inputs.enable-code-quality-tests && matrix.run_code_quality_tests }}
-      enable-basic-acceptance-tests: ${{ inputs.enable-basic-acceptance-tests }}
-      enable-full-tests: ${{ inputs.enable-full-tests }}
+      enable-basic-acceptance-tests: ${{ inputs.enable-basic-acceptance-tests && matrix.run_basic_acceptance_tests }}
+      enable-full-tests: ${{ inputs.enable-full-tests && matrix.run_full_tests }}
       enable-linux-gccnolto-tests: ${{ inputs.enable-linux-gccnolto-tests && matrix.run_linux_tests }}
-      enable-windows-visual-studio-tests: ${{ inputs.enable-windows-visual-studio-tests && matrix.run_windows_tests }}
-      enable-windows-clang-tests: ${{ inputs.enable-windows-clang-tests && matrix.run_windows_tests }}
       default-package-lists: ${{ inputs.default-package-lists }}
       skip-filter-list: ${{ inputs.skip-filter-list }}
       continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}
   staged_build_ci:
-    name: Staged Build - CI
+    name: Staged Build - CI / ${{ matrix.test_scope }} / ${{ matrix.windows_host_compiler }} / ${{ matrix.linux_host_compiler }}
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - test_scope: Windows
+            windows_host_compiler: vs-2026
+            linux_host_compiler: none
+            python: '3.12'
+            run_linux_tests: false
+            run_code_quality_tests: false
+          - test_scope: Windows
+            windows_host_compiler: vs-2026-clang-22
+            linux_host_compiler: none
+            python: '3.12'
+            run_linux_tests: false
+            run_code_quality_tests: false
+          - test_scope: Windows
+            windows_host_compiler: edk2-clang-22
+            linux_host_compiler: none
+            python: '3.12'
+            run_linux_tests: false
+            run_code_quality_tests: false
+          - test_scope: Windows
+            windows_host_compiler: mingw-clang-22
+            linux_host_compiler: none
+            python: '3.12'
+            run_linux_tests: false
+            run_code_quality_tests: false
+          - test_scope: Linux
+            windows_host_compiler: none
+            linux_host_compiler: gcc-13
+            python: '3.12'
+            run_linux_tests: true
+            run_code_quality_tests: true
     uses: ./.github/workflows/staged-build.yml
     with:
       linux-runs-on: 'ubuntu-24.04'
       linux-container-image: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
       linux-container-image-qemu: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
       windows-qemu-installer-version: '2023.7.25'
-      windows-runs-on: 'windows-2025'
-      vs-clang-llvm-version: '22.1.8'
-      edk2-clang-version: '22.1.8.0'
-      llvm-mingw-version: '20260616'
-      python-version: '3.12'
-      enable-code-quality-tests: true
+      windows-host-compiler: ${{ matrix.windows_host_compiler }}
+      python-version: ${{ matrix.python }}
+      linux-host-compiler: ${{ matrix.linux_host_compiler }}
+      enable-code-quality-tests: ${{ matrix.run_code_quality_tests }}
       enable-basic-acceptance-tests: true
       enable-full-tests: true
       enable-linux-gccnolto-tests: false
-      enable-windows-visual-studio-tests: true
-      enable-windows-clang-tests: true
       skip-filter-list: '[{"tool_chain_tag": "GCCNOLTO", "build_arch": "RISCV64"}]'
       continue-on-error-filter-list: '[{"tool_chain_tag": "GCCNOLTO"}]'

@@ -31,26 +31,26 @@ on:
         required: false
         type: string
         default: 'gcc-13'
-      windows-runs-on:
-        description: Windows runner; windows-2022 uses VS2022, others use VS2026.
+      windows-host-compiler:
+        description: Windows host compiler selector; none disables all Windows compiler tests.
         required: false
         type: string
-        default: 'windows-2025'
-      vs-clang-llvm-version:
-        description: LLVM version for Windows Visual Studio CLANGPDB jobs.
+        default: 'vs-2026'
+      vs-clang-llvm-version-override:
+        description: Optional exact VS LLVM release; required for custom VS Clang selectors.
         required: false
         type: string
-        default: '22.1.8'
-      edk2-clang-version:
-        description: EDK2 Clang version for Windows MinGW jobs.
+        default: ''
+      edk2-clang-version-override:
+        description: Optional exact EDK2 Clang release; required for custom EDK2 Clang selectors.
         required: false
         type: string
-        default: '22.1.8.0'
-      llvm-mingw-version:
-        description: 'LLVM MinGW Release (YYYYMMDD): 20250709=LLVM 20.1.8; 20260616=22.1.8; 20261117=23.1.6.'
+        default: ''
+      llvm-mingw-version-override:
+        description: Optional exact LLVM MinGW release date; required for custom MinGW Clang selectors.
         required: false
         type: string
-        default: '20260616'
+        default: ''
       windows-qemu-installer-version:
         description: Windows QEMU installer (e.g., 2023.7.25)
         required: true
@@ -81,16 +81,6 @@ on:
         required: false
         type: boolean
         default: false
-      enable-windows-visual-studio-tests:
-        description: Enable Windows Visual Studio builds and tests
-        required: false
-        type: boolean
-        default: true
-      enable-windows-clang-tests:
-        description: Enable Windows CLANG builds and tests
-        required: false
-        type: boolean
-        default: true
       default-package-lists:
         description: Default package lists to use if not set in Stage 0.
         required: false
@@ -148,53 +138,44 @@ on:
         required: false
         type: string
         default: ''
-      windows-runs-on:
-        description: Windows runner; windows-2022 uses VS2022, others use VS2026.
+      windows-host-compiler:
+        description: Select a Windows host compiler; none disables all Windows compiler tests.
         required: false
         type: choice
         options:
-          - 'windows-2025'
-          - 'windows-2022'
-        default: 'windows-2025'
-      vs-clang-llvm-version:
-        description: Select a known LLVM version for Windows Visual Studio CLANGPDB jobs.
+          - 'vs-2022'
+          - 'vs-2026'
+          - 'vs-2022-clang-20'
+          - 'vs-2022-clang-22'
+          - 'vs-2022-clang-23'
+          - 'vs-2026-clang-20'
+          - 'vs-2026-clang-22'
+          - 'vs-2026-clang-23'
+          - 'edk2-clang-20'
+          - 'edk2-clang-22'
+          - 'edk2-clang-23'
+          - 'mingw-clang-20'
+          - 'mingw-clang-22'
+          - 'mingw-clang-23'
+          - 'none'
+        default: 'vs-2026'
+      windows-host-compiler-override:
+        description: Optional custom Windows host compiler selector; overrides the selected selector.
         required: false
-        type: choice
-        options:
-          - '20.1.8'
-          - '22.1.8'
-          - '23.1.6'
-        default: '22.1.8'
+        type: string
+        default: ''
       vs-clang-llvm-version-override:
-        description: Optional custom LLVM version to evaluate; overrides the selected version.
+        description: Optional exact VS LLVM release; required for custom VS Clang selectors.
         required: false
         type: string
         default: ''
-      edk2-clang-version:
-        description: Select a known EDK2 Clang version for Windows MinGW jobs.
-        required: false
-        type: choice
-        options:
-          - '20.1.8.0'
-          - '22.1.8.0'
-          - '23.1.3.0'
-        default: '22.1.8.0'
       edk2-clang-version-override:
-        description: Optional custom EDK2 Clang version to evaluate; overrides the selected version.
+        description: Optional exact EDK2 Clang release; required for custom EDK2 Clang selectors.
         required: false
         type: string
         default: ''
-      llvm-mingw-version:
-        description: 'LLVM MinGW Release (YYYYMMDD): 20250709=LLVM 20.1.8; 20260616=22.1.8; 20261117=23.1.6.'
-        required: false
-        type: choice
-        options:
-          - '20250709'  # LLVM 20.1.8
-          - '20260616'  # LLVM 22.1.8
-          - '20261117'  # LLVM 23.1.6
-        default: '20260616'
       llvm-mingw-version-override:
-        description: Optional custom LLVM MinGW release date (YYYYMMDD); overrides the selected date.
+        description: Optional exact LLVM MinGW release date; required for custom MinGW Clang selectors.
         required: false
         type: string
         default: ''
@@ -238,16 +219,6 @@ on:
         required: false
         type: boolean
         default: false
-      enable-windows-visual-studio-tests:
-        description: Enable Windows Visual Studio builds and tests
-        required: false
-        type: boolean
-        default: true
-      enable-windows-clang-tests:
-        description: Enable Windows CLANG builds and tests
-        required: false
-        type: boolean
-        default: true
       default-package-lists:
         description: Default package lists to use if not set in Stage 0.
         required: false
@@ -279,6 +250,8 @@ jobs:
     outputs:
       python_version: ${{ steps.resolve-versions.outputs.python_version }}
       linux_host_compiler: ${{ steps.resolve-versions.outputs.linux_host_compiler }}
+      windows_host_compiler: ${{ steps.resolve-versions.outputs.windows_host_compiler }}
+      windows_runs_on: ${{ steps.resolve-versions.outputs.windows_runs_on }}
       vs_version: ${{ steps.resolve-versions.outputs.vs_version }}
       vs_clang_llvm_version: ${{ steps.resolve-versions.outputs.vs_clang_llvm_version }}
       edk2_clang_version: ${{ steps.resolve-versions.outputs.edk2_clang_version }}
@@ -293,13 +266,11 @@ jobs:
           PYTHON_VERSION_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.python-version-override || '' }}
           LINUX_HOST_COMPILER_SELECTED: ${{ inputs.linux-host-compiler }}
           LINUX_HOST_COMPILER_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.linux-host-compiler-override || '' }}
-          WINDOWS_RUNS_ON: ${{ inputs.windows-runs-on }}
-          VS_LLVM_SELECTED_VERSION: ${{ inputs.vs-clang-llvm-version }}
-          VS_LLVM_VERSION_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.vs-clang-llvm-version-override || '' }}
-          EDK2_CLANG_SELECTED_VERSION: ${{ inputs.edk2-clang-version }}
-          EDK2_CLANG_VERSION_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.edk2-clang-version-override || '' }}
-          LLVM_MINGW_VERSION: ${{ inputs.llvm-mingw-version }}
-          LLVM_MINGW_VERSION_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.llvm-mingw-version-override || '' }}
+          WINDOWS_HOST_COMPILER_SELECTED: ${{ inputs.windows-host-compiler || 'vs-2026' }}
+          WINDOWS_HOST_COMPILER_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.windows-host-compiler-override || '' }}
+          VS_LLVM_VERSION_OVERRIDE: ${{ inputs.vs-clang-llvm-version-override }}
+          EDK2_CLANG_VERSION_OVERRIDE: ${{ inputs.edk2-clang-version-override }}
+          LLVM_MINGW_VERSION_OVERRIDE: ${{ inputs.llvm-mingw-version-override }}
           PIP_REQUIREMENTS_INPUT: ${{ env.PIP_REQUIREMENTS }}
           STUART_CI_SETTINGS_FILE_INPUT: ${{ env.STUART_CI_SETTINGS_FILE }}
         shell: bash
@@ -319,38 +290,94 @@ jobs:
             exit 1
           fi
 
-          vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-$VS_LLVM_SELECTED_VERSION}"
+          windows_host_compiler="${WINDOWS_HOST_COMPILER_OVERRIDE:-$WINDOWS_HOST_COMPILER_SELECTED}"
+          if [[ "$windows_host_compiler" != 'none' && ! "$windows_host_compiler" =~ ^(vs-(2022|2026)(-clang-[0-9]+)?|edk2-clang-[0-9]+|mingw-clang-[0-9]+)$ ]]; then
+            echo "::error::Invalid Windows host compiler '$windows_host_compiler'. Expected none, vs-2022, vs-2026, or a supported clang selector."
+            exit 1
+          fi
+
+          vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-22.1.8}"
+          edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-22.1.8.0}"
+          llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-20260616}"
+
+          case "$windows_host_compiler" in
+            vs-*-clang-*)
+              llvm_major="${windows_host_compiler##*-clang-}"
+              case "$llvm_major" in
+                20) vs_clang_default='20.1.8' ;;
+                22) vs_clang_default='22.1.8' ;;
+                23) vs_clang_default='23.1.6' ;;
+                *)
+                  if [[ -z "$VS_LLVM_VERSION_OVERRIDE" ]]; then
+                    echo "::error::Custom Windows selector '$windows_host_compiler' requires vs-clang-llvm-version-override."
+                    exit 1
+                  fi
+                  ;;
+              esac
+              vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-$vs_clang_default}"
+              ;;
+            edk2-clang-*)
+              llvm_major="${windows_host_compiler##*-}"
+              case "$llvm_major" in
+                20) edk2_clang_default='20.1.8.0' ;;
+                22) edk2_clang_default='22.1.8.0' ;;
+                23) edk2_clang_default='23.1.3.0' ;;
+                *)
+                  if [[ -z "$EDK2_CLANG_VERSION_OVERRIDE" ]]; then
+                    echo "::error::Custom Windows selector '$windows_host_compiler' requires edk2-clang-version-override."
+                    exit 1
+                  fi
+                  ;;
+              esac
+              edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-$edk2_clang_default}"
+              ;;
+            mingw-clang-*)
+              llvm_major="${windows_host_compiler##*-}"
+              case "$llvm_major" in
+                20) llvm_mingw_default='20250709' ;;
+                22) llvm_mingw_default='20260616' ;;
+                23) llvm_mingw_default='20261117' ;;
+                *)
+                  if [[ -z "$LLVM_MINGW_VERSION_OVERRIDE" ]]; then
+                    echo "::error::Custom Windows selector '$windows_host_compiler' requires llvm-mingw-version-override."
+                    exit 1
+                  fi
+                  ;;
+              esac
+              llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-$llvm_mingw_default}"
+              ;;
+          esac
+
           if [[ ! "$vs_clang_llvm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
             echo "::error::Invalid VS LLVM version '$vs_clang_llvm_version'. Expected a version such as 22.1.8."
             exit 1
           fi
 
-          edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-$EDK2_CLANG_SELECTED_VERSION}"
           if [[ ! "$edk2_clang_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Invalid EDK2 Clang version '$edk2_clang_version'. Expected a version such as 22.1.8.0."
             exit 1
           fi
 
-          llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-$LLVM_MINGW_VERSION}"
           if [[ ! "$llvm_mingw_version" =~ ^[0-9]{8}$ ]]; then
             echo "::error::Invalid LLVM MinGW release date '$llvm_mingw_version'. Expected YYYYMMDD."
             exit 1
           fi
 
-          case "$WINDOWS_RUNS_ON" in
-            windows-2022)
+          case "$windows_host_compiler" in
+            vs-2022|vs-2022-clang-*)
+              windows_runs_on='windows-2022'
               vs_version='VS2022'
               ;;
-            windows-2025)
-              vs_version='VS2026'
-              ;;
             *)
+              windows_runs_on='windows-2025'
               vs_version='VS2026'
               ;;
           esac
 
           printf 'python_version=%s\n' "$python_version" >> "$GITHUB_OUTPUT"
           printf 'linux_host_compiler=%s\n' "$linux_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_host_compiler=%s\n' "$windows_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_runs_on=%s\n' "$windows_runs_on" >> "$GITHUB_OUTPUT"
           printf 'vs_version=%s\n' "$vs_version" >> "$GITHUB_OUTPUT"
           printf 'vs_clang_llvm_version=%s\n' "$vs_clang_llvm_version" >> "$GITHUB_OUTPUT"
           printf 'edk2_clang_version=%s\n' "$edk2_clang_version" >> "$GITHUB_OUTPUT"
@@ -386,6 +413,8 @@ jobs:
     outputs:
       package-lists: ${{ needs.set_package_lists.outputs.package-lists }}
       linux_host_compiler: ${{ needs.resolve_inputs.outputs.linux_host_compiler }}
+      windows_host_compiler: ${{ needs.resolve_inputs.outputs.windows_host_compiler }}
+      windows_runs_on: ${{ needs.resolve_inputs.outputs.windows_runs_on }}
       vs_clang_llvm_version: ${{ needs.resolve_inputs.outputs.vs_clang_llvm_version }}
       edk2_clang_version: ${{ needs.resolve_inputs.outputs.edk2_clang_version }}
       llvm_mingw_version: ${{ needs.resolve_inputs.outputs.llvm_mingw_version }}
@@ -473,10 +502,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - X64
     # EmulatorPkg Build Support:          CLANGDWARF          - X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'edk2-clang-') }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
       windows-installer: 'edk2-clang'
       edk2-clang-version: ${{ needs.stage0.outputs.edk2_clang_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -494,10 +523,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - IA32
     # EmulatorPkg Build Support:          CLANGDWARF          - IA32
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'edk2-clang-') }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
       windows-installer: 'edk2-clang'
       edk2-clang-version: ${{ needs.stage0.outputs.edk2_clang_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -516,10 +545,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'mingw-clang-') }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
       windows-installer: 'llvm'
       llvm-mingw-version: ${{ needs.stage0.outputs.llvm_mingw_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -539,10 +568,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGPDB - IA32/X64
     # EmulatorPkg Build Support:          CLANGPDB - IA32/X64
     needs: stage0
-    if: ${{ inputs.enable-basic-acceptance-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ inputs.enable-basic-acceptance-tests && (startsWith(needs.stage0.outputs.windows_host_compiler, 'vs-2022-clang-') || startsWith(needs.stage0.outputs.windows_host_compiler, 'vs-2026-clang-')) }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
       windows-installer: 'vs-clangpdb'
       vs-clang-llvm-version: ${{ needs.stage0.outputs.vs_clang_llvm_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -606,10 +635,10 @@ jobs:
     # Host-Based Unit Test Build Support: VS20xx - IA32/X64
     # EmulatorPkg Build Support:          VS20xx - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-windows-visual-studio-tests }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && (needs.stage0.outputs.windows_host_compiler == 'vs-2022' || needs.stage0.outputs.windows_host_compiler == 'vs-2026') }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
       windows-installer: 'vs'
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
       python-version: ${{ needs.stage0.outputs.python_version }}
@@ -643,6 +672,8 @@ jobs:
     outputs:
       package-lists: ${{ needs.stage0.outputs.package-lists }}
       linux_host_compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      windows_host_compiler: ${{ needs.stage0.outputs.windows_host_compiler }}
+      windows_runs_on: ${{ needs.stage0.outputs.windows_runs_on }}
       vs_clang_llvm_version: ${{ needs.stage0.outputs.vs_clang_llvm_version }}
       edk2_clang_version: ${{ needs.stage0.outputs.edk2_clang_version }}
       llvm_mingw_version: ${{ needs.stage0.outputs.llvm_mingw_version }}
@@ -681,10 +712,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - X64
     # EmulatorPkg Build Support:          CLANGDWARF          - X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.windows_host_compiler, 'edk2-clang-') }}
     uses: ./.github/workflows/windows-mingw-edk2-clang-20-build.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
       edk2-clang-version: ${{ needs.stage1.outputs.edk2_clang_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
@@ -698,10 +729,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.windows_host_compiler, 'mingw-clang-') }}
     uses: ./.github/workflows/windows-mingw-llvm-20-clang-build.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
       llvm-mingw-version: ${{ needs.stage1.outputs.llvm_mingw_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
@@ -717,10 +748,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGPDB - IA32/X64
     # EmulatorPkg Build Support:          CLANGPDB - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-windows-clang-tests }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && (startsWith(needs.stage1.outputs.windows_host_compiler, 'vs-2022-clang-') || startsWith(needs.stage1.outputs.windows_host_compiler, 'vs-2026-clang-')) }}
     uses: ./.github/workflows/windows-vs-llvm-20-clang-build.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
       vs-version: ${{ needs.stage1.outputs.vs_version }}
       vs-clang-llvm-version: ${{ needs.stage1.outputs.vs_clang_llvm_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
@@ -775,10 +806,10 @@ jobs:
     # Host-Based Unit Test Build Support: VS20xx - IA32/X64
     # EmulatorPkg Build Support:          VS20xx - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-windows-visual-studio-tests }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && (needs.stage1.outputs.windows_host_compiler == 'vs-2022' || needs.stage1.outputs.windows_host_compiler == 'vs-2026') }}
     uses: ./.github/workflows/windows-vs-build.yml
     with:
-      windows-runs-on: ${{ inputs.windows-runs-on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
       vs-version: ${{ needs.stage1.outputs.vs_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
