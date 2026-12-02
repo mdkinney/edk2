@@ -1,0 +1,39 @@
+## @file
+# Run the staged build test bundle for pull requests and pushes.
+#
+# Copyright (C) 2026 Intel Corporation.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+name: Run Staged Build CI
+
+on:
+  pull_request:
+    branches:
+      - sandbox/master
+      - clang_ci_v5*
+  push:
+    branches:
+      - sandbox/master
+
+concurrency:
+  group: run-staged-build-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  staged_build_ci:
+    name: Staged Build / All Host Compilers
+    uses: ./.github/workflows/staged-build.yml
+    with:
+      linux-runs-on: 'ubuntu-24.04'
+      linux-container-image: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+      linux-container-image-qemu: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
+      windows-qemu-installer-version: '2023.7.25'
+      compiler-bundle-id: ci-all-host-compilers
+      host-compilers: '["vs-2026", "vs-2026-clang-22", "edk2-clang-22", "mingw-clang-22", "gcc-13", "clang-22"]'
+      python-version: '3.12'
+      enable-code-quality-tests: true
+      enable-basic-acceptance-tests: true
+      enable-full-tests: true
+      enable-linux-gccnolto-tests: false
+      skip-filter-list: '[{"tool_chain_tag": "GCCNOLTO", "build_arch": "RISCV64"}]'
+      continue-on-error-filter-list: '[{"tool_chain_tag": "GCCNOLTO"}]'

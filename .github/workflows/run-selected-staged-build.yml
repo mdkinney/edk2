@@ -1,0 +1,346 @@
+## @file
+# Dispatch a staged build with one selection from each compiler family.
+#
+# Copyright (C) 2026 Intel Corporation.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+name: Run Selected Staged Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux-runs-on:
+        description: The runner label for Linux jobs.
+        required: false
+        type: string
+        default: 'ubuntu-24.04'
+      linux-container-image:
+        description: Select the Linux build image.
+        required: false
+        type: choice
+        options:
+          - 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
+          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
+      linux-container-image-qemu:
+        description: Select the Linux QEMU test image.
+        required: false
+        type: choice
+        options:
+          - 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
+          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
+        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
+      linux-gcc-host-compiler:
+        description: Select a Linux GCC host compiler.
+        required: false
+        type: choice
+        options:
+          - 'gcc-13'
+          - 'gcc-14'
+          - 'gcc-15'
+          - 'none'
+        default: 'gcc-13'
+      linux-clang-host-compiler:
+        description: Select a Linux Clang host compiler.
+        required: false
+        type: choice
+        options:
+          - 'clang-20'
+          - 'clang-22'
+          - 'clang-23'
+          - 'none'
+        default: 'none'
+      windows-vs-host-compiler:
+        description: Select a Windows Visual Studio host compiler.
+        required: false
+        type: choice
+        options:
+          - 'vs-2022'
+          - 'vs-2026'
+          - 'none'
+        default: 'vs-2026'
+      windows-vs-clang-host-compiler:
+        description: Select a Windows Visual Studio Clang host compiler.
+        required: false
+        type: choice
+        options:
+          - 'vs-2022-clang-20'
+          - 'vs-2022-clang-22'
+          - 'vs-2022-clang-23'
+          - 'vs-2026-clang-20'
+          - 'vs-2026-clang-22'
+          - 'vs-2026-clang-23'
+          - 'none'
+        default: 'none'
+      additional-host-compilers:
+        description: Optional JSON array of custom selectors; one per family and no duplicates with dropdowns.
+        required: false
+        type: string
+        default: '[]'
+      windows-edk2-clang-host-compiler:
+        description: Select a Windows EDK2 Clang host compiler.
+        required: false
+        type: choice
+        options:
+          - 'edk2-clang-20'
+          - 'edk2-clang-22'
+          - 'edk2-clang-23'
+          - 'none'
+        default: 'none'
+      windows-mingw-clang-host-compiler:
+        description: Select a Windows MinGW Clang host compiler.
+        required: false
+        type: choice
+        options:
+          - 'mingw-clang-20'
+          - 'mingw-clang-22'
+          - 'mingw-clang-23'
+          - 'none'
+        default: 'none'
+      vs-clang-llvm-version-override:
+        description: Optional exact VS LLVM release; required for custom VS Clang selectors.
+        required: false
+        type: string
+        default: ''
+      edk2-clang-version-override:
+        description: Optional exact EDK2 Clang release; required for custom EDK2 Clang selectors.
+        required: false
+        type: string
+        default: ''
+      llvm-mingw-version-override:
+        description: Optional exact LLVM MinGW release date; required for custom MinGW Clang selectors.
+        required: false
+        type: string
+        default: ''
+      windows-qemu-installer-version:
+        description: Windows QEMU installer (e.g., 2023.7.25)
+        required: true
+        type: string
+        default: '2023.7.25'
+      python-version:
+        description: Select the Python version to use.
+        required: true
+        type: choice
+        options:
+          - '3.12'
+          - '3.13'
+          - '3.14'
+          - '3.15'
+        default: '3.12'
+      python-version-override:
+        description: Optional custom Python version or spec; overrides the selected version.
+        required: false
+        type: string
+        default: ''
+      enable-code-quality-tests:
+        description: Enable Code Quality Tests
+        required: false
+        type: boolean
+        default: true
+      enable-basic-acceptance-tests:
+        description: Enable Basic Acceptance Tests (BAT)
+        required: false
+        type: boolean
+        default: true
+      enable-full-tests:
+        description: Enable Stage 2 and later full package and platform tests.
+        required: false
+        type: boolean
+        default: true
+      enable-linux-gccnolto-tests:
+        description: Enable Linux GCCNOLTO builds and tests.
+        required: false
+        type: boolean
+        default: false
+      default-package-lists:
+        description: Default package lists to use if not set in Stage 0.
+        required: false
+        type: string
+        default: '["CryptoPkg", "MdeModulePkg,ShellPkg,UefiCpuPkg,NetworkPkg,MdePkg,UnitTestFrameworkPkg,DynamicTablesPkg,StandaloneMmPkg", "SecurityPkg,RedfishPkg,IntelFsp2Pkg,PrmPkg,SourceLevelDebugPkg,FmpDevicePkg,FatPkg,IntelFsp2WrapperPkg,ManageabilityPkg,TcgTpmPkg,EmbeddedPkg,PcAtChipsetPkg,ArmPkg,ArmPlatformPkg,ArmVirtPkg,OvmfPkg,EmulatorPkg"]'
+      skip-filter-list:
+        description: List of filter criteria to skip.
+        required: false
+        type: string
+        default: '[{"tool_chain_tag": "GCCNOLTO", "build_arch": "RISCV64"}]'
+      continue-on-error-filter-list:
+        description: List of filter criteria to continue on error.
+        required: false
+        type: string
+        default: '[{"tool_chain_tag": "GCCNOLTO"}]'
+
+jobs:
+  prepare_staged_build_matrix:
+    name: Prepare Compiler Bundles
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.generate.outputs.matrix }}
+    steps:
+      - name: Bundle compiler selections by Windows runner
+        id: generate
+        env:
+          LINUX_GCC_COMPILER: ${{ inputs.linux-gcc-host-compiler }}
+          LINUX_CLANG_COMPILER: ${{ inputs.linux-clang-host-compiler }}
+          WINDOWS_VS_COMPILER: ${{ inputs.windows-vs-host-compiler }}
+          WINDOWS_VS_CLANG_COMPILER: ${{ inputs.windows-vs-clang-host-compiler }}
+          WINDOWS_EDK2_CLANG_COMPILER: ${{ inputs.windows-edk2-clang-host-compiler }}
+          WINDOWS_MINGW_CLANG_COMPILER: ${{ inputs.windows-mingw-clang-host-compiler }}
+          ADDITIONAL_HOST_COMPILERS: ${{ inputs.additional-host-compilers }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          compiler_groups = {
+              "linux_gcc_host_compiler": (
+                  os.environ["LINUX_GCC_COMPILER"],
+                  r"gcc-[0-9]+",
+              ),
+              "linux_clang_host_compiler": (
+                  os.environ["LINUX_CLANG_COMPILER"],
+                  r"clang-[0-9]+",
+              ),
+              "windows_vs_host_compiler": (
+                  os.environ["WINDOWS_VS_COMPILER"],
+                  r"vs-(2022|2026)",
+              ),
+              "windows_vs_clang_host_compiler": (
+                  os.environ["WINDOWS_VS_CLANG_COMPILER"],
+                  r"vs-(2022|2026)-clang-[0-9]+",
+              ),
+              "windows_edk2_clang_host_compiler": (
+                  os.environ["WINDOWS_EDK2_CLANG_COMPILER"],
+                  r"edk2-clang-[0-9]+",
+              ),
+              "windows_mingw_clang_host_compiler": (
+                  os.environ["WINDOWS_MINGW_CLANG_COMPILER"],
+                  r"mingw-clang-[0-9]+",
+              ),
+          }
+          selections = {}
+          for family, (compiler, pattern) in compiler_groups.items():
+              if compiler in ("", "none"):
+                  selections[family] = "none"
+              elif re.fullmatch(pattern, compiler):
+                  selections[family] = compiler
+              else:
+                  raise SystemExit(f"Invalid {family} selector '{compiler}'.")
+
+          additional_compilers = json.loads(os.environ["ADDITIONAL_HOST_COMPILERS"])
+          if not isinstance(additional_compilers, list) or any(
+              not isinstance(compiler, str) or not compiler for compiler in additional_compilers
+          ):
+              raise SystemExit("ADDITIONAL_HOST_COMPILERS must be a JSON array of non-empty strings.")
+          for compiler in additional_compilers:
+              if re.fullmatch(r"gcc-[0-9]+", compiler):
+                  family = "linux_gcc_host_compiler"
+              elif re.fullmatch(r"clang-[0-9]+", compiler):
+                  family = "linux_clang_host_compiler"
+              elif re.fullmatch(r"vs-(2022|2026)", compiler):
+                  family = "windows_vs_host_compiler"
+              elif re.fullmatch(r"vs-(2022|2026)-clang-[0-9]+", compiler):
+                  family = "windows_vs_clang_host_compiler"
+              elif re.fullmatch(r"edk2-clang-[0-9]+", compiler):
+                  family = "windows_edk2_clang_host_compiler"
+              elif re.fullmatch(r"mingw-clang-[0-9]+", compiler):
+                  family = "windows_mingw_clang_host_compiler"
+              else:
+                  raise SystemExit(f"Invalid additional host compiler selector '{compiler}'.")
+              if selections[family] != "none":
+                  raise SystemExit(f"Multiple selectors provided for {family}.")
+              selections[family] = compiler
+
+          windows_runner_groups = {"windows-2022": [], "windows-2025": []}
+          for family in ("windows_vs_host_compiler", "windows_vs_clang_host_compiler"):
+              compiler = selections[family]
+              if compiler.startswith("vs-2022"):
+                  windows_runner_groups["windows-2022"].append(family)
+              elif compiler.startswith("vs-2026"):
+                  windows_runner_groups["windows-2025"].append(family)
+          for family in (
+              "windows_edk2_clang_host_compiler",
+              "windows_mingw_clang_host_compiler",
+          ):
+              if selections[family] != "none":
+                  windows_runner_groups["windows-2025"].append(family)
+
+          matrix_rows = []
+          for runner, families in windows_runner_groups.items():
+              row = {
+                  "bundle": runner,
+                  "windows_runner": runner,
+                  **{family: "none" for family in compiler_groups},
+              }
+              for family in families:
+                  compiler = selections[family]
+                  if compiler != "none":
+                      row[family] = compiler
+              if any(row[family] != "none" for family in families):
+                  matrix_rows.append(row)
+
+          linux_families = ("linux_gcc_host_compiler", "linux_clang_host_compiler")
+          if matrix_rows:
+              for family in linux_families:
+                  matrix_rows[0][family] = selections[family]
+          elif any(selections[family] != "none" for family in linux_families):
+              matrix_rows.append(
+                  {
+                      "bundle": "linux-only",
+                      "windows_runner": "-",
+                      **{family: selections[family] for family in compiler_groups},
+                  }
+              )
+
+          if not matrix_rows:
+              matrix_rows.append(
+                  {
+                      "bundle": "code-quality",
+                      "windows_runner": "-",
+                      **{family: "none" for family in compiler_groups},
+                  }
+              )
+
+          for index, row in enumerate(matrix_rows):
+              row["host_compilers"] = [
+                  row[family]
+                  for family in compiler_groups
+                  if row[family] != "none"
+              ]
+              row["run_code_quality_tests"] = index == 0
+              row["run_basic_acceptance_tests"] = bool(row["host_compilers"])
+              row["run_full_tests"] = bool(row["host_compilers"])
+              row["run_linux_tests"] = row["linux_gcc_host_compiler"] != "none"
+
+          matrix = {"include": matrix_rows}
+          print(f"Prepared {len(matrix_rows)} compiler bundle(s):")
+          for row in matrix_rows:
+              print(f"  {row['bundle']}: {json.dumps(row['host_compilers']) or '[]'}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"matrix={json.dumps(matrix)}\n")
+          PY
+
+  staged_build:
+    name: Staged Build / ${{ matrix.bundle }}
+    needs: prepare_staged_build_matrix
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.prepare_staged_build_matrix.outputs.matrix) }}
+    uses: ./.github/workflows/staged-build.yml
+    with:
+      linux-runs-on: ${{ inputs.linux-runs-on }}
+      linux-container-image: ${{ inputs.linux-container-image }}
+      linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
+      host-compilers: ${{ toJSON(matrix.host_compilers) }}
+      windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
+      python-version: ${{ inputs.python-version-override || inputs.python-version }}
+      vs-clang-llvm-version-override: ${{ inputs.vs-clang-llvm-version-override }}
+      edk2-clang-version-override: ${{ inputs.edk2-clang-version-override }}
+      llvm-mingw-version-override: ${{ inputs.llvm-mingw-version-override }}
+      enable-code-quality-tests: ${{ inputs.enable-code-quality-tests && matrix.run_code_quality_tests }}
+      enable-basic-acceptance-tests: ${{ inputs.enable-basic-acceptance-tests && matrix.run_basic_acceptance_tests }}
+      enable-full-tests: ${{ inputs.enable-full-tests && matrix.run_full_tests }}
+      enable-linux-gccnolto-tests: ${{ inputs.enable-linux-gccnolto-tests && matrix.run_linux_tests }}
+      default-package-lists: ${{ inputs.default-package-lists }}
+      skip-filter-list: ${{ inputs.skip-filter-list }}
+      continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}

@@ -26,16 +26,16 @@ on:
         required: false
         type: string
         default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
-      linux-host-compiler:
-        description: Linux host compiler selector; an empty value disables Linux GCC and Clang test workflows.
+      compiler-bundle-id:
+        description: Distinguishes concurrent staged-build bundles in the same workflow run.
         required: false
         type: string
-        default: 'gcc-13'
-      windows-host-compiler:
-        description: Windows host compiler selector; none disables all Windows compiler tests.
+        default: ''
+      host-compilers:
+        description: JSON array of host compiler selectors; at most one selector per compiler family.
         required: false
         type: string
-        default: 'vs-2026'
+        default: ''
       vs-clang-llvm-version-override:
         description: Optional exact VS LLVM release; required for custom VS Clang selectors.
         required: false
@@ -97,150 +97,12 @@ on:
         type: string
         default: '[{"tool_chain_tag": "GCCNOLTO"}]'
 
-  workflow_dispatch:
-    inputs:
-      linux-runs-on:
-        description: The runner label for Linux jobs.
-        required: false
-        type: string
-        default: 'ubuntu-24.04'
-      linux-container-image:
-        description: Select the Linux build image.
-        required: false
-        type: choice
-        options:
-          - 'ghcr.io/tianocore/containers/ubuntu-24-build:latest'
-          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
-        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'
-      linux-container-image-qemu:
-        description: Select the Linux QEMU test image.
-        required: false
-        type: choice
-        options:
-          - 'ghcr.io/tianocore/containers/ubuntu-24-test:latest'
-          - 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
-        default: 'ghcr.io/mdkinney/containers/ubuntu-24-all-test:latest'
-      linux-host-compiler:
-        description: Select a Linux host compiler; none disables Linux GCC and Clang test workflows.
-        required: false
-        type: choice
-        options:
-          - 'gcc-13'
-          - 'gcc-14'
-          - 'gcc-15'
-          - 'clang-20'
-          - 'clang-22'
-          - 'clang-23'
-          - 'none'
-        default: 'gcc-13'
-      linux-host-compiler-override:
-        description: Optional custom selector (e.g., gcc-16 or clang-24); use none to disable Linux GCC and Clang tests.
-        required: false
-        type: string
-        default: ''
-      windows-host-compiler:
-        description: Select a Windows host compiler; none disables all Windows compiler tests.
-        required: false
-        type: choice
-        options:
-          - 'vs-2022'
-          - 'vs-2026'
-          - 'vs-2022-clang-20'
-          - 'vs-2022-clang-22'
-          - 'vs-2022-clang-23'
-          - 'vs-2026-clang-20'
-          - 'vs-2026-clang-22'
-          - 'vs-2026-clang-23'
-          - 'edk2-clang-20'
-          - 'edk2-clang-22'
-          - 'edk2-clang-23'
-          - 'mingw-clang-20'
-          - 'mingw-clang-22'
-          - 'mingw-clang-23'
-          - 'none'
-        default: 'vs-2026'
-      windows-host-compiler-override:
-        description: Optional custom Windows host compiler selector; overrides the selected selector.
-        required: false
-        type: string
-        default: ''
-      vs-clang-llvm-version-override:
-        description: Optional exact VS LLVM release; required for custom VS Clang selectors.
-        required: false
-        type: string
-        default: ''
-      edk2-clang-version-override:
-        description: Optional exact EDK2 Clang release; required for custom EDK2 Clang selectors.
-        required: false
-        type: string
-        default: ''
-      llvm-mingw-version-override:
-        description: Optional exact LLVM MinGW release date; required for custom MinGW Clang selectors.
-        required: false
-        type: string
-        default: ''
-      windows-qemu-installer-version:
-        description: Windows QEMU installer (e.g., 2023.7.25)
-        required: true
-        type: string
-        default: '2023.7.25'
-      python-version:
-        description: Select the Python version to use.
-        required: true
-        type: choice
-        options:
-          - '3.12'
-          - '3.13'
-          - '3.14'
-          - '3.15'
-        default: '3.12'
-      python-version-override:
-        description: Optional custom Python version or spec; overrides the selected version.
-        required: false
-        type: string
-        default: ''
-      enable-code-quality-tests:
-        description: Enable Code Quality Tests
-        required: false
-        type: boolean
-        default: true
-      enable-basic-acceptance-tests:
-        description: Enable Basic Acceptance Tests (BAT)
-        required: false
-        type: boolean
-        default: true
-      enable-full-tests:
-        description: Enable Stage 2 and later full package and platform tests.
-        required: false
-        type: boolean
-        default: true
-      enable-linux-gccnolto-tests:
-        description: Enable Linux GCCNOLTO builds and tests
-        required: false
-        type: boolean
-        default: false
-      default-package-lists:
-        description: Default package lists to use if not set in Stage 0.
-        required: false
-        type: string
-        default: '["CryptoPkg", "MdeModulePkg,ShellPkg,UefiCpuPkg,NetworkPkg,MdePkg,UnitTestFrameworkPkg,DynamicTablesPkg,StandaloneMmPkg", "SecurityPkg,RedfishPkg,IntelFsp2Pkg,PrmPkg,SourceLevelDebugPkg,FmpDevicePkg,FatPkg,IntelFsp2WrapperPkg,ManageabilityPkg,TcgTpmPkg,EmbeddedPkg,PcAtChipsetPkg,ArmPkg,ArmPlatformPkg,ArmVirtPkg,OvmfPkg,EmulatorPkg"]'
-      skip-filter-list:
-        description: List of filter criteria to skip.
-        required: false
-        type: string
-        default: '[{"tool_chain_tag": "GCCNOLTO", "build_arch": "RISCV64"}]'
-      continue-on-error-filter-list:
-        description: List of filter criteria to continue on error.
-        required: false
-        type: string
-        default: '[{"tool_chain_tag": "GCCNOLTO"}]'
-
 env:
   PIP_REQUIREMENTS: 'pip-requirements.txt'
   STUART_CI_SETTINGS_FILE: '.pytool/CISettings.py'
 
 concurrency:
-  group: staged-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: staged-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.compiler-bundle-id || inputs.python-version }}-${{ inputs.host-compilers }}
   cancel-in-progress: true
 
 jobs:
@@ -249,141 +111,284 @@ jobs:
     runs-on: ubuntu-slim
     outputs:
       python_version: ${{ steps.resolve-versions.outputs.python_version }}
-      linux_host_compiler: ${{ steps.resolve-versions.outputs.linux_host_compiler }}
-      windows_host_compiler: ${{ steps.resolve-versions.outputs.windows_host_compiler }}
-      windows_runs_on: ${{ steps.resolve-versions.outputs.windows_runs_on }}
-      vs_version: ${{ steps.resolve-versions.outputs.vs_version }}
-      vs_clang_llvm_version: ${{ steps.resolve-versions.outputs.vs_clang_llvm_version }}
-      edk2_clang_version: ${{ steps.resolve-versions.outputs.edk2_clang_version }}
-      llvm_mingw_version: ${{ steps.resolve-versions.outputs.llvm_mingw_version }}
       pip_requirements: ${{ steps.resolve-versions.outputs.pip_requirements }}
       stuart_ci_settings_file: ${{ steps.resolve-versions.outputs.stuart_ci_settings_file }}
     steps:
-      - name: Resolve Python, host compiler, and tool versions
+      - name: Resolve Python and configuration paths
         id: resolve-versions
         env:
           PYTHON_VERSION: ${{ inputs.python-version }}
-          PYTHON_VERSION_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.python-version-override || '' }}
-          LINUX_HOST_COMPILER_SELECTED: ${{ inputs.linux-host-compiler }}
-          LINUX_HOST_COMPILER_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.linux-host-compiler-override || '' }}
-          WINDOWS_HOST_COMPILER_SELECTED: ${{ inputs.windows-host-compiler || 'vs-2026' }}
-          WINDOWS_HOST_COMPILER_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.windows-host-compiler-override || '' }}
-          VS_LLVM_VERSION_OVERRIDE: ${{ inputs.vs-clang-llvm-version-override }}
-          EDK2_CLANG_VERSION_OVERRIDE: ${{ inputs.edk2-clang-version-override }}
-          LLVM_MINGW_VERSION_OVERRIDE: ${{ inputs.llvm-mingw-version-override }}
           PIP_REQUIREMENTS_INPUT: ${{ env.PIP_REQUIREMENTS }}
           STUART_CI_SETTINGS_FILE_INPUT: ${{ env.STUART_CI_SETTINGS_FILE }}
         shell: bash
         run: |
-          python_version="${PYTHON_VERSION_OVERRIDE:-$PYTHON_VERSION}"
+          python_version="$PYTHON_VERSION"
           if [[ -z "$python_version" ]]; then
             echo "::error::A Python version or version spec must be provided."
             exit 1
           fi
 
-          linux_host_compiler="${LINUX_HOST_COMPILER_OVERRIDE:-$LINUX_HOST_COMPILER_SELECTED}"
-          if [[ "$linux_host_compiler" == 'none' ]]; then
-            linux_host_compiler=''
-          fi
-          if [[ -n "$linux_host_compiler" && ! "$linux_host_compiler" =~ ^(gcc|clang)-[0-9]+$ ]]; then
-            echo "::error::Invalid Linux host compiler '$linux_host_compiler'. Expected gcc-<version>, clang-<version>, or none."
-            exit 1
-          fi
-
-          windows_host_compiler="${WINDOWS_HOST_COMPILER_OVERRIDE:-$WINDOWS_HOST_COMPILER_SELECTED}"
-          if [[ "$windows_host_compiler" != 'none' && ! "$windows_host_compiler" =~ ^(vs-(2022|2026)(-clang-[0-9]+)?|edk2-clang-[0-9]+|mingw-clang-[0-9]+)$ ]]; then
-            echo "::error::Invalid Windows host compiler '$windows_host_compiler'. Expected none, vs-2022, vs-2026, or a supported clang selector."
-            exit 1
-          fi
-
-          vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-22.1.8}"
-          edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-22.1.8.0}"
-          llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-20260616}"
-
-          case "$windows_host_compiler" in
-            vs-*-clang-*)
-              llvm_major="${windows_host_compiler##*-clang-}"
-              case "$llvm_major" in
-                20) vs_clang_default='20.1.8' ;;
-                22) vs_clang_default='22.1.8' ;;
-                23) vs_clang_default='23.1.6' ;;
-                *)
-                  if [[ -z "$VS_LLVM_VERSION_OVERRIDE" ]]; then
-                    echo "::error::Custom Windows selector '$windows_host_compiler' requires vs-clang-llvm-version-override."
-                    exit 1
-                  fi
-                  ;;
-              esac
-              vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-$vs_clang_default}"
-              ;;
-            edk2-clang-*)
-              llvm_major="${windows_host_compiler##*-}"
-              case "$llvm_major" in
-                20) edk2_clang_default='20.1.8.0' ;;
-                22) edk2_clang_default='22.1.8.0' ;;
-                23) edk2_clang_default='23.1.3.0' ;;
-                *)
-                  if [[ -z "$EDK2_CLANG_VERSION_OVERRIDE" ]]; then
-                    echo "::error::Custom Windows selector '$windows_host_compiler' requires edk2-clang-version-override."
-                    exit 1
-                  fi
-                  ;;
-              esac
-              edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-$edk2_clang_default}"
-              ;;
-            mingw-clang-*)
-              llvm_major="${windows_host_compiler##*-}"
-              case "$llvm_major" in
-                20) llvm_mingw_default='20250709' ;;
-                22) llvm_mingw_default='20260616' ;;
-                23) llvm_mingw_default='20261117' ;;
-                *)
-                  if [[ -z "$LLVM_MINGW_VERSION_OVERRIDE" ]]; then
-                    echo "::error::Custom Windows selector '$windows_host_compiler' requires llvm-mingw-version-override."
-                    exit 1
-                  fi
-                  ;;
-              esac
-              llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-$llvm_mingw_default}"
-              ;;
-          esac
-
-          if [[ ! "$vs_clang_llvm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-            echo "::error::Invalid VS LLVM version '$vs_clang_llvm_version'. Expected a version such as 22.1.8."
-            exit 1
-          fi
-
-          if [[ ! "$edk2_clang_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid EDK2 Clang version '$edk2_clang_version'. Expected a version such as 22.1.8.0."
-            exit 1
-          fi
-
-          if [[ ! "$llvm_mingw_version" =~ ^[0-9]{8}$ ]]; then
-            echo "::error::Invalid LLVM MinGW release date '$llvm_mingw_version'. Expected YYYYMMDD."
-            exit 1
-          fi
-
-          case "$windows_host_compiler" in
-            vs-2022|vs-2022-clang-*)
-              windows_runs_on='windows-2022'
-              vs_version='VS2022'
-              ;;
-            *)
-              windows_runs_on='windows-2025'
-              vs_version='VS2026'
-              ;;
-          esac
-
           printf 'python_version=%s\n' "$python_version" >> "$GITHUB_OUTPUT"
-          printf 'linux_host_compiler=%s\n' "$linux_host_compiler" >> "$GITHUB_OUTPUT"
-          printf 'windows_host_compiler=%s\n' "$windows_host_compiler" >> "$GITHUB_OUTPUT"
-          printf 'windows_runs_on=%s\n' "$windows_runs_on" >> "$GITHUB_OUTPUT"
-          printf 'vs_version=%s\n' "$vs_version" >> "$GITHUB_OUTPUT"
-          printf 'vs_clang_llvm_version=%s\n' "$vs_clang_llvm_version" >> "$GITHUB_OUTPUT"
-          printf 'edk2_clang_version=%s\n' "$edk2_clang_version" >> "$GITHUB_OUTPUT"
-          printf 'llvm_mingw_version=%s\n' "$llvm_mingw_version" >> "$GITHUB_OUTPUT"
           printf 'pip_requirements=%s\n' "$PIP_REQUIREMENTS_INPUT" >> "$GITHUB_OUTPUT"
           printf 'stuart_ci_settings_file=%s\n' "$STUART_CI_SETTINGS_FILE_INPUT" >> "$GITHUB_OUTPUT"
+
+  resolve_compiler_slots:
+    name: Resolve Compiler Slots
+    runs-on: ubuntu-slim
+    outputs:
+      linux_gcc_host_compiler: ${{ steps.resolve.outputs.linux_gcc_host_compiler }}
+      linux_clang_host_compiler: ${{ steps.resolve.outputs.linux_clang_host_compiler }}
+      code_quality_host_compiler: ${{ steps.resolve.outputs.code_quality_host_compiler }}
+      windows_vs_host_compiler: ${{ steps.resolve.outputs.windows_vs_host_compiler }}
+      windows_vs_runs_on: ${{ steps.resolve.outputs.windows_vs_runs_on }}
+      windows_vs_version: ${{ steps.resolve.outputs.windows_vs_version }}
+      windows_vs_clang_host_compiler: ${{ steps.resolve.outputs.windows_vs_clang_host_compiler }}
+      windows_vs_clang_runs_on: ${{ steps.resolve.outputs.windows_vs_clang_runs_on }}
+      windows_vs_clang_version: ${{ steps.resolve.outputs.windows_vs_clang_version }}
+      vs_clang_llvm_version: ${{ steps.resolve.outputs.vs_clang_llvm_version }}
+      windows_edk2_clang_host_compiler: ${{ steps.resolve.outputs.windows_edk2_clang_host_compiler }}
+      windows_edk2_clang_runs_on: ${{ steps.resolve.outputs.windows_edk2_clang_runs_on }}
+      edk2_clang_version: ${{ steps.resolve.outputs.edk2_clang_version }}
+      windows_mingw_clang_host_compiler: ${{ steps.resolve.outputs.windows_mingw_clang_host_compiler }}
+      windows_mingw_clang_runs_on: ${{ steps.resolve.outputs.windows_mingw_clang_runs_on }}
+      llvm_mingw_version: ${{ steps.resolve.outputs.llvm_mingw_version }}
+    steps:
+      - name: Resolve compiler family selections
+        id: resolve
+        env:
+          HOST_COMPILERS_SELECTED: ${{ inputs.host-compilers }}
+          VS_LLVM_VERSION_OVERRIDE: ${{ inputs.vs-clang-llvm-version-override }}
+          EDK2_CLANG_VERSION_OVERRIDE: ${{ inputs.edk2-clang-version-override }}
+          LLVM_MINGW_VERSION_OVERRIDE: ${{ inputs.llvm-mingw-version-override }}
+        shell: bash
+        run: |
+          linux_gcc_host_compiler=''
+          linux_clang_host_compiler=''
+          windows_vs_host_compiler=''
+          windows_vs_clang_host_compiler=''
+          windows_edk2_clang_host_compiler=''
+          windows_mingw_clang_host_compiler=''
+
+          if [[ -n "$HOST_COMPILERS_SELECTED" ]]; then
+            selected_host_compilers="$(python3 -c '
+          import json
+          import sys
+
+          compilers = json.loads(sys.argv[1])
+          if not isinstance(compilers, list) or any(
+              not isinstance(compiler, str) or not compiler for compiler in compilers
+          ):
+              raise SystemExit("HOST_COMPILERS must be a JSON array of non-empty strings.")
+          print("\n".join(compilers))
+          ' "$HOST_COMPILERS_SELECTED")" || {
+              echo "::error::Failed to parse host-compilers input."
+              exit 1
+            }
+            selected_host_compilers="${selected_host_compilers//$'\r'/}"
+
+            while IFS= read -r compiler; do
+              case "$compiler" in
+                ''|none) ;;
+                gcc-*)
+                  if [[ -n "$linux_gcc_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Linux GCC selector."
+                    exit 1
+                  fi
+                  linux_gcc_host_compiler="$compiler"
+                  ;;
+                clang-*)
+                  if [[ -n "$linux_clang_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Linux Clang selector."
+                    exit 1
+                  fi
+                  linux_clang_host_compiler="$compiler"
+                  ;;
+                vs-2022|vs-2026)
+                  if [[ -n "$windows_vs_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Windows VS selector."
+                    exit 1
+                  fi
+                  windows_vs_host_compiler="$compiler"
+                  ;;
+                vs-2022-clang-*|vs-2026-clang-*)
+                  if [[ -n "$windows_vs_clang_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Windows VS Clang selector."
+                    exit 1
+                  fi
+                  windows_vs_clang_host_compiler="$compiler"
+                  ;;
+                edk2-clang-*)
+                  if [[ -n "$windows_edk2_clang_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Windows EDK2 Clang selector."
+                    exit 1
+                  fi
+                  windows_edk2_clang_host_compiler="$compiler"
+                  ;;
+                mingw-clang-*)
+                  if [[ -n "$windows_mingw_clang_host_compiler" ]]; then
+                    echo "::error::host-compilers may contain at most one Windows MinGW Clang selector."
+                    exit 1
+                  fi
+                  windows_mingw_clang_host_compiler="$compiler"
+                  ;;
+                *)
+                  echo "::error::Unknown host compiler selector '$compiler'."
+                  exit 1
+                  ;;
+              esac
+            done <<< "$selected_host_compilers"
+          fi
+
+          if [[ -n "$linux_gcc_host_compiler" && ! "$linux_gcc_host_compiler" =~ ^gcc-[0-9]+$ ]]; then
+            echo "::error::Invalid Linux GCC selector '$linux_gcc_host_compiler'. Expected gcc-<version> or none."
+            exit 1
+          fi
+          if [[ -n "$linux_clang_host_compiler" && ! "$linux_clang_host_compiler" =~ ^clang-[0-9]+$ ]]; then
+            echo "::error::Invalid Linux Clang selector '$linux_clang_host_compiler'. Expected clang-<version> or none."
+            exit 1
+          fi
+          if [[ -n "$windows_vs_host_compiler" && ! "$windows_vs_host_compiler" =~ ^vs-(2022|2026)$ ]]; then
+            echo "::error::Invalid Windows VS selector '$windows_vs_host_compiler'."
+            exit 1
+          fi
+          if [[ -n "$windows_vs_clang_host_compiler" && ! "$windows_vs_clang_host_compiler" =~ ^vs-(2022|2026)-clang-[0-9]+$ ]]; then
+            echo "::error::Invalid Windows VS Clang selector '$windows_vs_clang_host_compiler'."
+            exit 1
+          fi
+          if [[ -n "$windows_edk2_clang_host_compiler" && ! "$windows_edk2_clang_host_compiler" =~ ^edk2-clang-[0-9]+$ ]]; then
+            echo "::error::Invalid Windows EDK2 Clang selector '$windows_edk2_clang_host_compiler'."
+            exit 1
+          fi
+          if [[ -n "$windows_mingw_clang_host_compiler" && ! "$windows_mingw_clang_host_compiler" =~ ^mingw-clang-[0-9]+$ ]]; then
+            echo "::error::Invalid Windows MinGW Clang selector '$windows_mingw_clang_host_compiler'."
+            exit 1
+          fi
+
+          windows_vs_runs_on=''
+          windows_vs_version=''
+          if [[ -n "$windows_vs_host_compiler" ]]; then
+            case "$windows_vs_host_compiler" in
+              vs-2022)
+                windows_vs_runs_on='windows-2022'
+                windows_vs_version='VS2022'
+                ;;
+              vs-2026)
+                windows_vs_runs_on='windows-2025'
+                windows_vs_version='VS2026'
+                ;;
+            esac
+          fi
+
+          windows_vs_clang_runs_on=''
+          windows_vs_clang_version=''
+          vs_clang_llvm_version=''
+          if [[ -n "$windows_vs_clang_host_compiler" ]]; then
+            case "$windows_vs_clang_host_compiler" in
+              vs-2022-clang-*)
+                windows_vs_clang_runs_on='windows-2022'
+                windows_vs_clang_version='VS2022'
+                ;;
+              vs-2026-clang-*)
+                windows_vs_clang_runs_on='windows-2025'
+                windows_vs_clang_version='VS2026'
+                ;;
+            esac
+            llvm_major="${windows_vs_clang_host_compiler##*-clang-}"
+            case "$llvm_major" in
+              20) vs_clang_default='20.1.8' ;;
+              22) vs_clang_default='22.1.8' ;;
+              23) vs_clang_default='23.1.6' ;;
+              *)
+                if [[ -z "$VS_LLVM_VERSION_OVERRIDE" ]]; then
+                  echo "::error::Custom selector '$windows_vs_clang_host_compiler' requires vs-clang-llvm-version-override."
+                  exit 1
+                fi
+                vs_clang_default=''
+                ;;
+            esac
+            vs_clang_llvm_version="${VS_LLVM_VERSION_OVERRIDE:-$vs_clang_default}"
+            if [[ ! "$vs_clang_llvm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+              echo "::error::Invalid VS LLVM version '$vs_clang_llvm_version'. Expected a version such as 22.1.8."
+              exit 1
+            fi
+          fi
+
+          windows_edk2_clang_runs_on=''
+          edk2_clang_version=''
+          if [[ -n "$windows_edk2_clang_host_compiler" ]]; then
+            windows_edk2_clang_runs_on='windows-2025'
+            llvm_major="${windows_edk2_clang_host_compiler##*-}"
+            case "$llvm_major" in
+              20) edk2_clang_default='20.1.8.0' ;;
+              22) edk2_clang_default='22.1.8.0' ;;
+              23) edk2_clang_default='23.1.3.0' ;;
+              *)
+                if [[ -z "$EDK2_CLANG_VERSION_OVERRIDE" ]]; then
+                  echo "::error::Custom selector '$windows_edk2_clang_host_compiler' requires edk2-clang-version-override."
+                  exit 1
+                fi
+                edk2_clang_default=''
+                ;;
+            esac
+            edk2_clang_version="${EDK2_CLANG_VERSION_OVERRIDE:-$edk2_clang_default}"
+            if [[ ! "$edk2_clang_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid EDK2 Clang version '$edk2_clang_version'. Expected a version such as 22.1.8.0."
+              exit 1
+            fi
+          fi
+
+          windows_mingw_clang_runs_on=''
+          llvm_mingw_version=''
+          if [[ -n "$windows_mingw_clang_host_compiler" ]]; then
+            windows_mingw_clang_runs_on='windows-2025'
+            llvm_major="${windows_mingw_clang_host_compiler##*-}"
+            case "$llvm_major" in
+              20) llvm_mingw_default='20250709' ;;
+              22) llvm_mingw_default='20260616' ;;
+              23) llvm_mingw_default='20261117' ;;
+              *)
+                if [[ -z "$LLVM_MINGW_VERSION_OVERRIDE" ]]; then
+                  echo "::error::Custom selector '$windows_mingw_clang_host_compiler' requires llvm-mingw-version-override."
+                  exit 1
+                fi
+                llvm_mingw_default=''
+                ;;
+            esac
+            llvm_mingw_version="${LLVM_MINGW_VERSION_OVERRIDE:-$llvm_mingw_default}"
+            if [[ ! "$llvm_mingw_version" =~ ^[0-9]{8}$ ]]; then
+              echo "::error::Invalid LLVM MinGW release date '$llvm_mingw_version'. Expected YYYYMMDD."
+              exit 1
+            fi
+          fi
+
+          code_quality_host_compiler="$linux_gcc_host_compiler"
+          if [[ -z "$code_quality_host_compiler" ]]; then
+            code_quality_host_compiler="$linux_clang_host_compiler"
+            if [[ -z "$code_quality_host_compiler" && -n "$HOST_COMPILERS_SELECTED" ]]; then
+              code_quality_host_compiler='gcc-13'
+            fi
+          fi
+          if [[ -n "$code_quality_host_compiler" && ! "$code_quality_host_compiler" =~ ^(gcc|clang)-[0-9]+$ ]]; then
+            echo "::error::Invalid Code Quality host compiler '$code_quality_host_compiler'."
+            exit 1
+          fi
+
+          printf 'linux_gcc_host_compiler=%s\n' "$linux_gcc_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'linux_clang_host_compiler=%s\n' "$linux_clang_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'code_quality_host_compiler=%s\n' "$code_quality_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_host_compiler=%s\n' "$windows_vs_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_runs_on=%s\n' "$windows_vs_runs_on" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_version=%s\n' "$windows_vs_version" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_clang_host_compiler=%s\n' "$windows_vs_clang_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_clang_runs_on=%s\n' "$windows_vs_clang_runs_on" >> "$GITHUB_OUTPUT"
+          printf 'windows_vs_clang_version=%s\n' "$windows_vs_clang_version" >> "$GITHUB_OUTPUT"
+          printf 'vs_clang_llvm_version=%s\n' "$vs_clang_llvm_version" >> "$GITHUB_OUTPUT"
+          printf 'windows_edk2_clang_host_compiler=%s\n' "$windows_edk2_clang_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_edk2_clang_runs_on=%s\n' "$windows_edk2_clang_runs_on" >> "$GITHUB_OUTPUT"
+          printf 'edk2_clang_version=%s\n' "$edk2_clang_version" >> "$GITHUB_OUTPUT"
+          printf 'windows_mingw_clang_host_compiler=%s\n' "$windows_mingw_clang_host_compiler" >> "$GITHUB_OUTPUT"
+          printf 'windows_mingw_clang_runs_on=%s\n' "$windows_mingw_clang_runs_on" >> "$GITHUB_OUTPUT"
+          printf 'llvm_mingw_version=%s\n' "$llvm_mingw_version" >> "$GITHUB_OUTPUT"
 
   #
   # Stage 0: Set Package Lists and run PatchCheck
@@ -409,17 +414,27 @@ jobs:
     needs:
       - set_package_lists
       - resolve_inputs
+      - resolve_compiler_slots
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     outputs:
       package-lists: ${{ needs.set_package_lists.outputs.package-lists }}
-      linux_host_compiler: ${{ needs.resolve_inputs.outputs.linux_host_compiler }}
-      windows_host_compiler: ${{ needs.resolve_inputs.outputs.windows_host_compiler }}
-      windows_runs_on: ${{ needs.resolve_inputs.outputs.windows_runs_on }}
-      vs_clang_llvm_version: ${{ needs.resolve_inputs.outputs.vs_clang_llvm_version }}
-      edk2_clang_version: ${{ needs.resolve_inputs.outputs.edk2_clang_version }}
-      llvm_mingw_version: ${{ needs.resolve_inputs.outputs.llvm_mingw_version }}
+      linux_gcc_host_compiler: ${{ needs.resolve_compiler_slots.outputs.linux_gcc_host_compiler }}
+      linux_clang_host_compiler: ${{ needs.resolve_compiler_slots.outputs.linux_clang_host_compiler }}
+      code_quality_host_compiler: ${{ needs.resolve_compiler_slots.outputs.code_quality_host_compiler }}
+      windows_vs_host_compiler: ${{ needs.resolve_compiler_slots.outputs.windows_vs_host_compiler }}
+      windows_vs_runs_on: ${{ needs.resolve_compiler_slots.outputs.windows_vs_runs_on }}
+      windows_vs_version: ${{ needs.resolve_compiler_slots.outputs.windows_vs_version }}
+      windows_vs_clang_host_compiler: ${{ needs.resolve_compiler_slots.outputs.windows_vs_clang_host_compiler }}
+      windows_vs_clang_runs_on: ${{ needs.resolve_compiler_slots.outputs.windows_vs_clang_runs_on }}
+      windows_vs_clang_version: ${{ needs.resolve_compiler_slots.outputs.windows_vs_clang_version }}
+      vs_clang_llvm_version: ${{ needs.resolve_compiler_slots.outputs.vs_clang_llvm_version }}
+      windows_edk2_clang_host_compiler: ${{ needs.resolve_compiler_slots.outputs.windows_edk2_clang_host_compiler }}
+      windows_edk2_clang_runs_on: ${{ needs.resolve_compiler_slots.outputs.windows_edk2_clang_runs_on }}
+      edk2_clang_version: ${{ needs.resolve_compiler_slots.outputs.edk2_clang_version }}
+      windows_mingw_clang_host_compiler: ${{ needs.resolve_compiler_slots.outputs.windows_mingw_clang_host_compiler }}
+      windows_mingw_clang_runs_on: ${{ needs.resolve_compiler_slots.outputs.windows_mingw_clang_runs_on }}
+      llvm_mingw_version: ${{ needs.resolve_compiler_slots.outputs.llvm_mingw_version }}
       python_version: ${{ needs.resolve_inputs.outputs.python_version }}
-      vs_version: ${{ needs.resolve_inputs.outputs.vs_version }}
       pip_requirements: ${{ needs.resolve_inputs.outputs.pip_requirements }}
       stuart_ci_settings_file: ${{ needs.resolve_inputs.outputs.stuart_ci_settings_file }}
     steps:
@@ -432,12 +447,12 @@ jobs:
   build_linux_clang_no_target_test:
     name: Code Quality Tests
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-code-quality-tests && needs.stage0.outputs.linux_host_compiler != '' }}
+    if: ${{ !cancelled() && inputs.enable-code-quality-tests && needs.stage0.outputs.code_quality_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-package-build-test.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
-      linux-host-compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage0.outputs.code_quality_host_compiler }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
@@ -458,13 +473,13 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF          - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.linux_host_compiler, 'clang-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.linux_clang_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-basic-acceptance-test.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage0.outputs.linux_clang_host_compiler }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
@@ -480,13 +495,13 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF          - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.linux_host_compiler, 'clang-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.linux_clang_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-basic-acceptance-test.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage0.outputs.linux_clang_host_compiler }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
@@ -502,10 +517,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - X64
     # EmulatorPkg Build Support:          CLANGDWARF          - X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'edk2-clang-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.windows_edk2_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_edk2_clang_runs_on }}
       windows-installer: 'edk2-clang'
       edk2-clang-version: ${{ needs.stage0.outputs.edk2_clang_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -523,10 +538,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - IA32
     # EmulatorPkg Build Support:          CLANGDWARF          - IA32
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'edk2-clang-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.windows_edk2_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_edk2_clang_runs_on }}
       windows-installer: 'edk2-clang'
       edk2-clang-version: ${{ needs.stage0.outputs.edk2_clang_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -545,10 +560,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.windows_host_compiler, 'mingw-clang-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.windows_mingw_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_mingw_clang_runs_on }}
       windows-installer: 'llvm'
       llvm-mingw-version: ${{ needs.stage0.outputs.llvm_mingw_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
@@ -562,23 +577,23 @@ jobs:
       unit-test-tool-chain-tag: 'CLANGDWARF'
   build_windows_vs_llvm_20_clang_basic_acceptance_test:
     name: >-
-      Basic Acceptance Tests - Windows ${{ needs.stage0.outputs.vs_version }}
+      Basic Acceptance Tests - Windows ${{ needs.stage0.outputs.windows_vs_clang_version }}
       LLVM ${{ needs.stage0.outputs.vs_clang_llvm_version }} CLANG
     # Firmware Build Support:             CLANGPDB - IA32/X64
     # Host-Based Unit Test Build Support: CLANGPDB - IA32/X64
     # EmulatorPkg Build Support:          CLANGPDB - IA32/X64
     needs: stage0
-    if: ${{ inputs.enable-basic-acceptance-tests && (startsWith(needs.stage0.outputs.windows_host_compiler, 'vs-2022-clang-') || startsWith(needs.stage0.outputs.windows_host_compiler, 'vs-2026-clang-')) }}
+    if: ${{ inputs.enable-basic-acceptance-tests && needs.stage0.outputs.windows_vs_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_vs_clang_runs_on }}
       windows-installer: 'vs-clangpdb'
       vs-clang-llvm-version: ${{ needs.stage0.outputs.vs_clang_llvm_version }}
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
-      edk2-tools-build-params: '-t ${{ needs.stage0.outputs.vs_version }}'
+      edk2-tools-build-params: '-t ${{ needs.stage0.outputs.windows_vs_clang_version }}'
       firmware-test-arch-parameter: 'IA32,X64'
       firmware-tool-chain-tag: 'CLANGPDB'
       unit-test-arch-list: '["IA32","X64"]'
@@ -590,13 +605,13 @@ jobs:
     # Host-Based Unit Test Build Support: GCC/GCCNOLTO - IA32/X64
     # EmulatorPkg Build Support:          GCC/GCCNOLTO - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && startsWith(needs.stage0.outputs.linux_host_compiler, 'gcc-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.linux_gcc_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-basic-acceptance-test.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage0.outputs.linux_gcc_host_compiler }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
@@ -613,13 +628,13 @@ jobs:
     # Host-Based Unit Test Build Support: GCC/GCCNOLTO - IA32/X64
     # EmulatorPkg Build Support:          GCC/GCCNOLTO - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-linux-gccnolto-tests && startsWith(needs.stage0.outputs.linux_host_compiler, 'gcc-') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && inputs.enable-linux-gccnolto-tests && needs.stage0.outputs.linux_gcc_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-basic-acceptance-test.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage0.outputs.linux_gcc_host_compiler }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
@@ -630,25 +645,25 @@ jobs:
       unit-test-tool-chain-tag: 'GCCNOLTO'
       emulatorpkg-target-list: '["DEBUG", "RELEASE", "NOOPT"]'
   build_windows_vs_basic_acceptance_test:
-    name: Basic Acceptance Tests - Windows ${{ needs.stage0.outputs.vs_version }}
+    name: Basic Acceptance Tests - Windows ${{ needs.stage0.outputs.windows_vs_version }}
     # Firmware Build Support:             VS20xx - IA32/X64
     # Host-Based Unit Test Build Support: VS20xx - IA32/X64
     # EmulatorPkg Build Support:          VS20xx - IA32/X64
     needs: stage0
-    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && (needs.stage0.outputs.windows_host_compiler == 'vs-2022' || needs.stage0.outputs.windows_host_compiler == 'vs-2026') }}
+    if: ${{ !cancelled() && inputs.enable-basic-acceptance-tests && needs.stage0.outputs.windows_vs_host_compiler != '' }}
     uses: ./.github/workflows/windows-basic-acceptance-test.yml
     with:
-      windows-runs-on: ${{ needs.stage0.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage0.outputs.windows_vs_runs_on }}
       windows-installer: 'vs'
       windows-qemu-installer-version: ${{ inputs.windows-qemu-installer-version }}
       python-version: ${{ needs.stage0.outputs.python_version }}
       pip-requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
-      edk2-tools-build-params: '-t ${{ needs.stage0.outputs.vs_version }}'
+      edk2-tools-build-params: '-t ${{ needs.stage0.outputs.windows_vs_version }}'
       firmware-test-arch-parameter: 'IA32,X64'
-      firmware-tool-chain-tag: ${{ needs.stage0.outputs.vs_version }}
+      firmware-tool-chain-tag: ${{ needs.stage0.outputs.windows_vs_version }}
       unit-test-arch-list: '["IA32","X64"]'
-      unit-test-tool-chain-tag: ${{ needs.stage0.outputs.vs_version }}
+      unit-test-tool-chain-tag: ${{ needs.stage0.outputs.windows_vs_version }}
 
   #
   # Stage 1 Success
@@ -671,14 +686,23 @@ jobs:
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     outputs:
       package-lists: ${{ needs.stage0.outputs.package-lists }}
-      linux_host_compiler: ${{ needs.stage0.outputs.linux_host_compiler }}
-      windows_host_compiler: ${{ needs.stage0.outputs.windows_host_compiler }}
-      windows_runs_on: ${{ needs.stage0.outputs.windows_runs_on }}
+      linux_gcc_host_compiler: ${{ needs.stage0.outputs.linux_gcc_host_compiler }}
+      linux_clang_host_compiler: ${{ needs.stage0.outputs.linux_clang_host_compiler }}
+      windows_vs_host_compiler: ${{ needs.stage0.outputs.windows_vs_host_compiler }}
+      windows_vs_runs_on: ${{ needs.stage0.outputs.windows_vs_runs_on }}
+      windows_vs_version: ${{ needs.stage0.outputs.windows_vs_version }}
+      windows_vs_clang_host_compiler: ${{ needs.stage0.outputs.windows_vs_clang_host_compiler }}
+      windows_vs_clang_runs_on: ${{ needs.stage0.outputs.windows_vs_clang_runs_on }}
+      windows_vs_clang_version: ${{ needs.stage0.outputs.windows_vs_clang_version }}
+      windows_edk2_clang_host_compiler: ${{ needs.stage0.outputs.windows_edk2_clang_host_compiler }}
+      windows_edk2_clang_runs_on: ${{ needs.stage0.outputs.windows_edk2_clang_runs_on }}
+      windows_mingw_clang_host_compiler: ${{ needs.stage0.outputs.windows_mingw_clang_host_compiler }}
+      windows_mingw_clang_runs_on: ${{ needs.stage0.outputs.windows_mingw_clang_runs_on }}
       vs_clang_llvm_version: ${{ needs.stage0.outputs.vs_clang_llvm_version }}
       edk2_clang_version: ${{ needs.stage0.outputs.edk2_clang_version }}
       llvm_mingw_version: ${{ needs.stage0.outputs.llvm_mingw_version }}
       python_version: ${{ needs.stage0.outputs.python_version }}
-      vs_version: ${{ needs.stage0.outputs.vs_version }}
+      code_quality_host_compiler: ${{ needs.stage0.outputs.code_quality_host_compiler }}
       pip_requirements: ${{ needs.stage0.outputs.pip_requirements }}
       stuart_ci_settings_file: ${{ needs.stage0.outputs.stuart_ci_settings_file }}
     steps:
@@ -694,13 +718,13 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF          - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.linux_host_compiler, 'clang-') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.linux_clang_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-clang-build.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage1.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage1.outputs.linux_clang_host_compiler }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage1.outputs.stuart_ci_settings_file }}
@@ -712,10 +736,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF          - X64
     # EmulatorPkg Build Support:          CLANGDWARF          - X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.windows_host_compiler, 'edk2-clang-') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.windows_edk2_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-mingw-edk2-clang-20-build.yml
     with:
-      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_edk2_clang_runs_on }}
       edk2-clang-version: ${{ needs.stage1.outputs.edk2_clang_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
@@ -729,10 +753,10 @@ jobs:
     # Host-Based Unit Test Build Support: CLANGDWARF - IA32/X64
     # EmulatorPkg Build Support:          CLANGDWARF - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.windows_host_compiler, 'mingw-clang-') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.windows_mingw_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-mingw-llvm-20-clang-build.yml
     with:
-      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_mingw_clang_runs_on }}
       llvm-mingw-version: ${{ needs.stage1.outputs.llvm_mingw_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
@@ -742,17 +766,17 @@ jobs:
       continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}
   windows_vs_llvm_20_clang_build:
     name: >-
-      Windows CLANGPDB - ${{ needs.stage1.outputs.vs_version }} / LLVM
+      Windows CLANGPDB - ${{ needs.stage1.outputs.windows_vs_clang_version }} / LLVM
       ${{ needs.stage1.outputs.vs_clang_llvm_version }}
     # Firmware Build Support:             CLANGPDB - IA32/X64
     # Host-Based Unit Test Build Support: CLANGPDB - IA32/X64
     # EmulatorPkg Build Support:          CLANGPDB - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && (startsWith(needs.stage1.outputs.windows_host_compiler, 'vs-2022-clang-') || startsWith(needs.stage1.outputs.windows_host_compiler, 'vs-2026-clang-')) }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.windows_vs_clang_host_compiler != '' }}
     uses: ./.github/workflows/windows-vs-llvm-20-clang-build.yml
     with:
-      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
-      vs-version: ${{ needs.stage1.outputs.vs_version }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_vs_clang_runs_on }}
+      vs-version: ${{ needs.stage1.outputs.windows_vs_clang_version }}
       vs-clang-llvm-version: ${{ needs.stage1.outputs.vs_clang_llvm_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
@@ -766,13 +790,13 @@ jobs:
     # Host-Based Unit Test Build Support: GCC/GCCNOLTO - IA32/X64
     # EmulatorPkg Build Support:          GCC/GCCNOLTO - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && startsWith(needs.stage1.outputs.linux_host_compiler, 'gcc-') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.linux_gcc_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-gcc-build.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage1.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage1.outputs.linux_gcc_host_compiler }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage1.outputs.stuart_ci_settings_file }}
@@ -786,13 +810,13 @@ jobs:
     # Host-Based Unit Test Build Support: GCC/GCCNOLTO - IA32/X64
     # EmulatorPkg Build Support:          GCC/GCCNOLTO - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-linux-gccnolto-tests && startsWith(needs.stage1.outputs.linux_host_compiler, 'gcc-') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && inputs.enable-linux-gccnolto-tests && needs.stage1.outputs.linux_gcc_host_compiler != '' }}
     uses: ./.github/workflows/ubuntu-gcc-build.yml
     with:
       linux-runs-on: ${{ inputs.linux-runs-on }}
       linux-container-image: ${{ inputs.linux-container-image }}
       linux-container-image-qemu: ${{ inputs.linux-container-image-qemu }}
-      linux-host-compiler: ${{ needs.stage1.outputs.linux_host_compiler }}
+      linux-host-compiler: ${{ needs.stage1.outputs.linux_gcc_host_compiler }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage1.outputs.stuart_ci_settings_file }}
@@ -801,16 +825,16 @@ jobs:
       continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}
       tool-chain-tag-list: '["GCCNOLTO"]'
   windows_vs_build:
-    name: Windows Visual Studio - ${{ needs.stage1.outputs.vs_version }}
+    name: Windows Visual Studio - ${{ needs.stage1.outputs.windows_vs_version }}
     # Firmware Build Support:             VS20xx - IA32/X64
     # Host-Based Unit Test Build Support: VS20xx - IA32/X64
     # EmulatorPkg Build Support:          VS20xx - IA32/X64
     needs: stage1
-    if: ${{ !cancelled() && inputs.enable-full-tests && (needs.stage1.outputs.windows_host_compiler == 'vs-2022' || needs.stage1.outputs.windows_host_compiler == 'vs-2026') }}
+    if: ${{ !cancelled() && inputs.enable-full-tests && needs.stage1.outputs.windows_vs_host_compiler != '' }}
     uses: ./.github/workflows/windows-vs-build.yml
     with:
-      windows-runs-on: ${{ needs.stage1.outputs.windows_runs_on }}
-      vs-version: ${{ needs.stage1.outputs.vs_version }}
+      windows-runs-on: ${{ needs.stage1.outputs.windows_vs_runs_on }}
+      vs-version: ${{ needs.stage1.outputs.windows_vs_version }}
       python-version: ${{ needs.stage1.outputs.python_version }}
       pip-requirements: ${{ needs.stage1.outputs.pip_requirements }}
       stuart-ci-settings-file: ${{ needs.stage1.outputs.stuart_ci_settings_file }}
