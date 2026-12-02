@@ -20,7 +20,22 @@ on:
         required: false
         type: string
         default: >-
-          ["vs-2026","vs-2026-clang-22","edk2-clang-22","mingw-clang-22"]
+          [
+            "vs-2022",
+            "vs-2026",
+            "vs-2022-clang-20",
+            "vs-2022-clang-22",
+            "vs-2022-clang-23",
+            "vs-2026-clang-20",
+            "vs-2026-clang-22",
+            "vs-2026-clang-23",
+            "edk2-clang-20",
+            "edk2-clang-22",
+            "edk2-clang-23",
+            "mingw-clang-20",
+            "mingw-clang-22",
+            "mingw-clang-23"
+          ]
       python-versions:
         description: Array of Python versions.
         required: false
@@ -30,7 +45,7 @@ on:
         description: JSON array of Linux host compilers; expanded separately from Windows tests.
         required: false
         type: string
-        default: '["gcc-13","clang-22"]'
+        default: '["gcc-13","gcc-14","gcc-15","clang-20","clang-22","clang-23"]'
       linux-container-image:
         description: Select the Linux build image.
         required: false
