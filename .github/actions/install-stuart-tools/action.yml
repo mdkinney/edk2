@@ -7,7 +7,7 @@
 ##
 
 name: Install Stuart Tools from stuart_update and build BaseTools
-description: Use stuart_update to download external dependencies and build BaseTools
+description: Use stuart_update to download dependencies, optionally cache CodeQL, and build BaseTools
 inputs:
   stuart-ci-settings-file:
     description: Path to the stuart CI settings file (e.g. .pytool/CISettings.py)
@@ -15,12 +15,77 @@ inputs:
   edk2-tools-build-params:
     description: Command line parameters for Edk2ToolsBuild.py (e.g. -t VS2026)
     required: true
+  codeql:
+    description: Install and cache the CodeQL CLI with stuart_update.
+    required: false
+    default: 'false'
 runs:
   using: 'composite'
   steps:
     - name: Download External Dependencies using stuart_update
       shell: bash
       run: stuart_update -c ${{ inputs.stuart-ci-settings-file }}
+    - name: Get CodeQL CLI Cache Data
+      id: codeql_cli_cache_data
+      if: inputs.codeql == 'true'
+      env:
+        RUNNER_OS: ${{ runner.os }}
+      shell: python
+      run: |
+        import os
+        import sys
+        from pathlib import Path
+        import yaml
+
+        codeql_plugin_dir = Path(
+            os.environ['GITHUB_WORKSPACE'], 'BaseTools', 'Plugin', 'CodeQL'
+        )
+        runner_os = os.environ['RUNNER_OS'].lower()
+        dependency_file = codeql_plugin_dir / f'codeqlcli_{runner_os}_ext_dep.yaml'
+        if not dependency_file.is_file():
+            print("::error title=Workspace Error!::Failed to find CodeQL CLI dependency file!")
+            sys.exit(1)
+
+        with dependency_file.open(encoding='utf-8') as file:
+            dependency = yaml.safe_load(file)
+
+        cache_key = f"{dependency['name']}-{dependency['version']}"
+        dependency_dir = codeql_plugin_dir / f"{dependency['name']}_extdep"
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            print(f'cache_key={cache_key}', file=output)
+            print(f'dependency_dir={dependency_dir}', file=output)
+    - name: Restore CodeQL CLI Cache
+      id: codeql_cli_cache
+      if: inputs.codeql == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.codeql_cli_cache_data.outputs.dependency_dir }}
+        key: ${{ runner.os }}-${{ steps.codeql_cli_cache_data.outputs.cache_key }}
+    - name: Install CodeQL CLI with stuart_update
+      if: inputs.codeql == 'true' && steps.codeql_cli_cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: stuart_update -c ${{ inputs.stuart-ci-settings-file }} --codeql
+    - name: Set CodeQL CLI Environment Variable
+      if: inputs.codeql == 'true'
+      env:
+        CODEQL_CLI_DIR: ${{ steps.codeql_cli_cache_data.outputs.dependency_dir }}
+        RUNNER_OS: ${{ runner.os }}
+      shell: python
+      run: |
+        import os
+        import sys
+        from pathlib import Path
+
+        codeql_cli_dir = Path(os.environ['CODEQL_CLI_DIR'])
+        executable = codeql_cli_dir / (
+            'codeql.exe' if os.environ['RUNNER_OS'] == 'Windows' else 'codeql'
+        )
+        if not executable.is_file():
+            print(f"::error title=CodeQL Setup Error!::CodeQL CLI not found: {executable}")
+            sys.exit(1)
+
+        with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as environment:
+            print(f'STUART_CODEQL_PATH={codeql_cli_dir}', file=environment)
     - name: Display Clang compiler path and version
       if: ${{ runner.os == 'Windows' && env.CLANG_BIN != '' }}
       shell: bash

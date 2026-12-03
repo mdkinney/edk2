@@ -20,8 +20,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compute_default_package_lists:
+    name: Compute Changed Package Lists
+    runs-on: ubuntu-24.04
+    outputs:
+      default_package_lists: ${{ steps.compute.outputs.default_package_lists }}
+    steps:
+      - name: Checkout Reference
+        if: github.event_name != 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Get Number of Commits in PR
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "PR_FETCH_DEPTH=$((${{ github.event.pull_request.commits }} + 1))" >> "$GITHUB_ENV"
+
+      - name: Checkout Pull Request
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: ${{ env.PR_FETCH_DEPTH }}
+
+      - name: Ensure safe directory for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install Python in venv
+        uses: ./.github/actions/install-python-venv
+        with:
+          python-version: '3.12'
+          pip-requirements: 'pip-requirements.txt'
+          cache-name-suffix: '-set-package-lists'
+
+      - name: Compute default package lists
+        id: compute
+        env:
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_COMMIT_COUNT: ${{ github.event.pull_request.commits }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            pr_target="HEAD~$PR_COMMIT_COUNT"
+          else
+            pr_target="$PUSH_BEFORE_SHA"
+            if [[ "$pr_target" =~ ^0+$ ]]; then
+              git fetch --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+              pr_target="$(git rev-parse FETCH_HEAD)"
+            else
+              git fetch --depth=1 origin "$pr_target"
+            fi
+          fi
+
+          packages="$(stuart_pr_eval \
+            -c .pytool/CISettings.py \
+            --pr-target "$pr_target" \
+            --output-csv-format-string '{pkgcsv}')"
+
+          python - "$packages" <<'PY'
+          import csv
+          import json
+          import os
+          import sys
+
+          packages = next(csv.reader([sys.argv[1]]), [])
+          packages = list(dict.fromkeys(package.strip() for package in packages if package.strip()))
+          package_lists = [",".join(packages)] if packages else []
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"default_package_lists={json.dumps(package_lists)}", file=output)
+          print(f"Selected {len(packages)} package(s) for staged-build.")
+          PY
+
   staged_build_ci:
     name: Staged Build / All Host Compilers
+    needs: compute_default_package_lists
     uses: ./.github/workflows/staged-build.yml
     with:
       linux-runs-on: 'ubuntu-24.04'
@@ -35,5 +109,18 @@ jobs:
       enable-basic-acceptance-tests: true
       enable-full-tests: true
       enable-linux-gccnolto-tests: false
+      default-package-lists: ${{ needs.compute_default_package_lists.outputs.default_package_lists }}
       skip-filter-list: '[{"tool_chain_tag": "GCCNOLTO", "build_arch": "RISCV64"}]'
       continue-on-error-filter-list: '[{"tool_chain_tag": "GCCNOLTO"}]'
+
+  codeql:
+    name: CodeQL / Windows VS2026
+    needs: compute_default_package_lists
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      default-package-lists: ${{ needs.compute_default_package_lists.outputs.default_package_lists }}
+      linux-container-image: 'ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest'

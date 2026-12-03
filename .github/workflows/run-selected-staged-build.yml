@@ -137,6 +137,33 @@ on:
         required: false
         type: boolean
         default: true
+      codeql-compiler:
+        description: CodeQL compiler; choose none to disable CodeQL.
+        required: false
+        type: choice
+        options:
+          - 'none'
+          - 'vs-2022'
+          - 'vs-2026'
+          - 'vs-2022-clang-20'
+          - 'vs-2022-clang-22'
+          - 'vs-2022-clang-23'
+          - 'vs-2026-clang-20'
+          - 'vs-2026-clang-22'
+          - 'vs-2026-clang-23'
+          - 'edk2-clang-20'
+          - 'edk2-clang-22'
+          - 'edk2-clang-23'
+          - 'mingw-clang-20'
+          - 'mingw-clang-22'
+          - 'mingw-clang-23'
+          - 'gcc-13'
+          - 'gcc-14'
+          - 'gcc-15'
+          - 'clang-20'
+          - 'clang-22'
+          - 'clang-23'
+        default: 'none'
       enable-basic-acceptance-tests:
         description: Enable Basic Acceptance Tests (BAT)
         required: false
@@ -344,3 +371,17 @@ jobs:
       default-package-lists: ${{ inputs.default-package-lists }}
       skip-filter-list: ${{ inputs.skip-filter-list }}
       continue-on-error-filter-list: ${{ inputs.continue-on-error-filter-list }}
+
+  codeql:
+    name: CodeQL / ${{ inputs.codeql-compiler }} / Selected Packages
+    if: inputs.codeql-compiler != 'none'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      default-package-lists: ${{ inputs.default-package-lists }}
+      runner: ${{ startsWith(inputs.codeql-compiler, 'vs-2022') && 'windows-2022' || (startsWith(inputs.codeql-compiler, 'vs-2026') || startsWith(inputs.codeql-compiler, 'edk2-clang-') || startsWith(inputs.codeql-compiler, 'mingw-clang-')) && 'windows-2025' || 'ubuntu-24.04' }}
+      compiler: ${{ inputs.codeql-compiler }}
+      linux-container-image: ${{ inputs.linux-container-image }}

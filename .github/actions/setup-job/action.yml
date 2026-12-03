@@ -10,6 +10,7 @@
 # * Installs git submodules using stuart_setup.
 # * Sets up Stuart Tools, builds edk2 BaseTools, and sets NASM_PREFIX and
 #   IASL_PREFIX environment variables.
+# * Optionally installs and caches the CodeQL CLI.
 #
 # Copyright (C) 2026 Intel Corporation.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -58,6 +59,10 @@ inputs:
   edk2-tools-build-params:
     description: Command line parameters for Edk2ToolsBuild.py (e.g. -a X64 -t CLANGPDB)
     required: true
+  codeql:
+    description: Install and cache the CodeQL CLI with stuart_update.
+    required: false
+    default: 'false'
 runs:
   using: 'composite'
   steps:
@@ -155,3 +160,4 @@ runs:
       with:
         stuart-ci-settings-file: ${{ inputs.stuart-ci-settings-file }}
         edk2-tools-build-params: ${{ inputs.edk2-tools-build-params }}
+        codeql: ${{ inputs.codeql }}

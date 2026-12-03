@@ -1,0 +1,263 @@
+name: CodeQL Package Analysis
+description: Build and upload CodeQL results for a package group
+inputs:
+  package-list:
+    description: Comma-separated packages to build and analyze together.
+    required: true
+  arch-list:
+    description: Comma-separated architectures to build.
+    required: true
+  compiler:
+    description: Compiler selector for the build.
+    required: true
+  tool-chain-tag:
+    description: EDK II toolchain tag for the selected compiler.
+    required: true
+  linux-host-compiler:
+    description: Linux compiler version selected by setup-job.
+    required: false
+  windows-installer:
+    description: Windows compiler installer selected for CodeQL.
+    required: false
+    default: none
+  vs-clang-llvm-version:
+    description: LLVM version for the Visual Studio CLANGPDB toolchain.
+    required: false
+  edk2-clang-version:
+    description: EDK2 Clang version for the Windows MinGW toolchain.
+    required: false
+  llvm-mingw-version:
+    description: LLVM MinGW release version.
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Use Git Long Paths on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: git config --system core.longpaths true
+
+    - name: Setup Build Environment
+      uses: ./.github/actions/setup-job
+      with:
+        linux-host-compiler: ${{ inputs.linux-host-compiler }}
+        windows-installer: ${{ inputs.windows-installer }}
+        vs-clang-llvm-version: ${{ inputs.vs-clang-llvm-version }}
+        edk2-clang-version: ${{ inputs.edk2-clang-version }}
+        llvm-mingw-version: ${{ inputs.llvm-mingw-version }}
+        python-version: '3.12'
+        pip-requirements: pip-requirements.txt
+        stuart-ci-settings-file: .pytool/CISettings.py
+        edk2-tools-build-params: -t ${{ inputs.tool-chain-tag }}
+        codeql: 'true'
+
+    - name: Install/Upgrade pip Modules
+      shell: bash
+      run: python -m pip install --upgrade requests sarif-tools
+
+    - name: Determine CI Settings and Log Metadata
+      id: get_ci_file_operations
+      env:
+        ARCH_LIST: ${{ inputs.arch-list }}
+        PACKAGE_LIST: ${{ inputs.package-list }}
+      shell: python
+      run: |
+        import importlib
+        import os
+        import sys
+        from pathlib import Path
+        from edk2toolext.invocables.edk2_ci_setup import CiSetupSettingsManager
+        from edk2toolext.invocables.edk2_setup import SetupSettingsManager
+
+        arch_list = os.environ['ARCH_LIST'].replace(',', '-')
+        packages = [package.strip() for package in os.environ['PACKAGE_LIST'].split(',')
+                    if package.strip()]
+        if not packages:
+            print("::error title=Input Error!::Package list must contain at least one package.")
+            sys.exit(1)
+
+        package_label = '+'.join(packages)
+        if len(package_label) > 80:
+            package_label = f'{packages[0]}+{len(packages) - 1}-more'
+
+        ci_settings_file = list(Path(os.environ['GITHUB_WORKSPACE']).rglob('.pytool/CISettings.py'))
+        if len(ci_settings_file) != 1 or not ci_settings_file[0].is_file():
+            print("::error title=Workspace Error!::Failed to find CI Settings file!")
+            sys.exit(1)
+
+        ci_settings_file = ci_settings_file[0]
+        module_name = 'ci_settings'
+        spec = importlib.util.spec_from_file_location(module_name, ci_settings_file)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        try:
+            settings = getattr(module, 'Settings')
+        except AttributeError:
+            print("::error title=Workspace Error!::Failed to find Settings class in CI Settings file!")
+            sys.exit(1)
+
+        ci_setup_supported = issubclass(settings, CiSetupSettingsManager)
+        setup_supported = issubclass(settings, SetupSettingsManager)
+
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            print(f'ci_setup_supported={str(ci_setup_supported).lower()}', file=output)
+            print(f'setup_supported={str(setup_supported).lower()}', file=output)
+            print(f'arch_list={arch_list}', file=output)
+            print(f'package_label={package_label}', file=output)
+
+    - name: Setup
+      if: steps.get_ci_file_operations.outputs.setup_supported == 'true'
+      shell: bash
+      run: stuart_setup -c .pytool/CISettings.py -t DEBUG -a ${{ inputs.arch-list }} TOOL_CHAIN_TAG=${{ inputs.tool-chain-tag }}
+
+    - name: CI Setup
+      if: steps.get_ci_file_operations.outputs.ci_setup_supported == 'true'
+      shell: bash
+      run: stuart_ci_setup -c .pytool/CISettings.py -t DEBUG -a ${{ inputs.arch-list }} TOOL_CHAIN_TAG=${{ inputs.tool-chain-tag }}
+
+    - name: Update
+      shell: bash
+      run: stuart_update -c .pytool/CISettings.py -t DEBUG -a ${{ inputs.arch-list }} TOOL_CHAIN_TAG=${{ inputs.tool-chain-tag }}
+
+    - name: Remove CI Plugins Irrelevant to CodeQL
+      shell: python
+      run: |
+        import shutil
+        from pathlib import Path
+
+        plugins_to_keep = ['CompilerPlugin']
+        plugin_dir = Path('.pytool/Plugin').absolute()
+        if plugin_dir.is_dir():
+            for directory in plugin_dir.iterdir():
+                if str(directory.stem) not in plugins_to_keep:
+                    shutil.rmtree(str(directory.absolute()), ignore_errors=True)
+
+    - name: CI Build
+      env:
+        PACKAGE_LIST: ${{ inputs.package-list }}
+      shell: bash
+      run: stuart_ci_build -c .pytool/CISettings.py -t DEBUG -p "$PACKAGE_LIST" -a ${{ inputs.arch-list }} TOOL_CHAIN_TAG=${{ inputs.tool-chain-tag }} --codeql
+
+    - name: Build Cleanup
+      shell: python
+      run: |
+        import os
+        import shutil
+        from pathlib import Path
+
+        dirs_to_delete = ['ia32', 'x64', 'aarch64']
+
+        def delete_dirs(path: Path):
+            if path.exists() and path.is_dir():
+                if path.name.lower() in dirs_to_delete:
+                    print(f'Removed {str(path)}')
+                    shutil.rmtree(path)
+                    return
+
+                for child_dir in path.iterdir():
+                    delete_dirs(child_dir)
+
+        build_path = Path(os.environ['GITHUB_WORKSPACE'], 'Build')
+        delete_dirs(build_path)
+
+    - name: Upload Stuart Logs As An Artifact
+      uses: actions/upload-artifact@v7
+      if: success() || failure()
+      with:
+        name: ${{ inputs.compiler }}-${{ steps.get_ci_file_operations.outputs.package_label }}-${{ steps.get_ci_file_operations.outputs.arch_list }}-Stuart-Logs
+        path: |
+          **/SETUPLOG.txt
+          **/CISETUP.txt
+          **/UPDATE_LOG.txt
+          **/BUILD_REPORT.TXT
+          **/OVERRIDELOG.TXT
+          **/BUILDLOG_*.md
+          **/BUILDLOG_*.txt
+          **/CI_*.md
+          **/CI_*.txt
+        retention-days: 7
+        if-no-files-found: ignore
+
+    - name: Prepare Env Data for CodeQL Upload
+      id: env_data
+      env:
+        PACKAGE_LIST: ${{ inputs.package-list }}
+        COMPILER: ${{ inputs.compiler }}
+      shell: python
+      run: |
+        import json
+        import logging
+        import os
+        import shutil
+        from edk2toollib.utility_functions import RunCmd
+        from io import StringIO
+        from pathlib import Path
+
+        packages = [package.strip() for package in os.environ['PACKAGE_LIST'].split(',')
+                    if package.strip()]
+        upload_dir = Path('Build', 'codeql-sarif-upload')
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        uploaded_packages = []
+
+        for package in packages:
+            package_lower = package.lower()
+            sarif_path = Path(
+                'Build',
+                f'codeql-analysis-{package_lower}-debug',
+                f'codeql-db-{package_lower}-debug-0.sarif',
+            )
+            if not sarif_path.is_file():
+                print(f'::warning::No CodeQL SARIF file found for {package}.')
+                continue
+
+            with sarif_path.open(encoding='utf-8') as sarif_file:
+                sarif = json.load(sarif_file)
+            if not isinstance(sarif.get('runs'), list) or not sarif['runs']:
+                raise SystemExit(f'CodeQL SARIF file has no runs: {sarif_path}')
+            for run in sarif['runs']:
+                automation_details = run.setdefault('automationDetails', {})
+                if not isinstance(automation_details, dict):
+                    raise SystemExit(
+                        f'Invalid SARIF automationDetails in {sarif_path}'
+                    )
+                automation_details['id'] = f"{os.environ['COMPILER']}-{package}"
+            with sarif_path.open('w', encoding='utf-8') as sarif_file:
+                json.dump(sarif, sarif_file)
+
+            emacs_file_path = sarif_path.with_name(sarif_path.stem + '-emacs.txt')
+            out_stream_buffer = StringIO()
+            exit_code = RunCmd(
+                'sarif',
+                f'emacs "{sarif_path}" --output "{emacs_file_path}" --no-autotrim',
+                outstream=out_stream_buffer,
+                logging_level=logging.NOTSET,
+            )
+            if exit_code != 0:
+                print(out_stream_buffer.getvalue())
+                raise SystemExit(
+                    f'Failed to create Emacs SARIF output for {package} '
+                    f'(exit code {exit_code}).'
+                )
+            shutil.copy2(sarif_path, upload_dir / sarif_path.name)
+            uploaded_packages.append(package)
+
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            print(f'upload_sarif_file={str(bool(uploaded_packages)).lower()}', file=output)
+
+    - name: Upload CodeQL Results (SARIF) As An Artifact
+      uses: actions/upload-artifact@v7
+      if: steps.env_data.outputs.upload_sarif_file == 'true'
+      with:
+        name: ${{ inputs.compiler }}-${{ steps.get_ci_file_operations.outputs.package_label }}-${{ steps.get_ci_file_operations.outputs.arch_list }}-CodeQL-SARIF
+        path: |
+          Build/codeql-analysis-*/codeql-db-*-debug-0-emacs.txt
+          Build/codeql-analysis-*/codeql-db-*-debug-0.sarif
+        retention-days: 14
+        if-no-files-found: warn
+
+    - name: Upload CodeQL Results (SARIF) To GitHub Code Scanning
+      uses: github/codeql-action/upload-sarif@v4.37.4
+      if: steps.env_data.outputs.upload_sarif_file == 'true'
+      with:
+        sarif_file: Build/codeql-sarif-upload

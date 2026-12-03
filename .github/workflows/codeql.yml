@@ -1,361 +1,206 @@
-# This workflow runs CodeQL against the repository.
-#
-# Results are uploaded to GitHub Code Scanning.
-#
-# Due to a known issue with the CodeQL extractor when building the edk2
-# codebase on Linux systems, only Windows agents are used for build with
-# the VS toolchain.
+# This workflow runs CodeQL against the repository and uploads results to GitHub Code Scanning.
 #
 # Copyright (c) Microsoft Corporation.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 
-name: "CodeQL"
+name: CodeQL
 
 on:
-  push:
-    branches:
-      - master
-  pull_request:
-    branches:
-      - master
-    paths-ignore:
-      - '!**.c'
-      - '!**.h'
+  workflow_call:
+    inputs:
+      default-package-lists:
+        description: JSON package-list groups computed by the caller.
+        required: true
+        type: string
+      runner:
+        description: Runner label matching the compiler selector (windows-2022, windows-2025, or ubuntu-24.04).
+        required: false
+        type: string
+        default: windows-2025
+      compiler:
+        description: Compiler selector for Windows VS, Windows Clang, Linux GCC, or Linux Clang.
+        required: false
+        type: string
+        default: vs-2026
+      linux-container-image:
+        description: Ubuntu 24 build container with Linux toolchains and build tools installed.
+        required: false
+        type: string
+        default: ghcr.io/mdkinney/containers/ubuntu-24-all-build:latest
 
 jobs:
-  analyze:
-    name: Analyze
-    runs-on: windows-2025
+  plan_packages:
+    name: Plan CodeQL Matrix
+    runs-on: ubuntu-slim
+    env:
+      DEFAULT_PACKAGE_LISTS: ${{ inputs.default-package-lists }}
+      RUNNER_LABEL: ${{ inputs.runner }}
+      COMPILER_SELECTOR: ${{ inputs.compiler }}
+    outputs:
+      matrix: ${{ steps.generate-matrix.outputs.matrix }}
+      has_packages: ${{ steps.generate-matrix.outputs.has_packages }}
+      tool_chain_tag: ${{ steps.generate-matrix.outputs.tool_chain_tag }}
+      linux_host_compiler: ${{ steps.generate-matrix.outputs.linux_host_compiler }}
+      windows_installer: ${{ steps.generate-matrix.outputs.windows_installer }}
+      vs_clang_llvm_version: ${{ steps.generate-matrix.outputs.vs_clang_llvm_version }}
+      edk2_clang_version: ${{ steps.generate-matrix.outputs.edk2_clang_version }}
+      llvm_mingw_version: ${{ steps.generate-matrix.outputs.llvm_mingw_version }}
+    steps:
+      - name: Generate CodeQL package matrix
+        id: generate-matrix
+        shell: python
+        run: |
+          import csv
+          import json
+          import os
+          windows_clang_versions = {
+              "20": ("20.1.8", "20.1.8.0", "20250709"),
+              "22": ("22.1.8", "22.1.8.0", "20260616"),
+              "23": ("23.1.6", "23.1.3.0", "20261117"),
+          }
+          supported = {
+              ("windows-2022", "vs-2022"): ("VS2022", "", "none", "", "", ""),
+              ("windows-2025", "vs-2026"): ("VS2026", "", "none", "", "", ""),
+              ("ubuntu-24.04", "gcc-13"): ("GCC", "gcc-13", "none", "", "", ""),
+              ("ubuntu-24.04", "gcc-14"): ("GCC", "gcc-14", "none", "", "", ""),
+              ("ubuntu-24.04", "gcc-15"): ("GCC", "gcc-15", "none", "", "", ""),
+              ("ubuntu-24.04", "clang-20"): ("CLANGDWARF", "clang-20", "none", "", "", ""),
+              ("ubuntu-24.04", "clang-22"): ("CLANGDWARF", "clang-22", "none", "", "", ""),
+              ("ubuntu-24.04", "clang-23"): ("CLANGDWARF", "clang-23", "none", "", "", ""),
+          }
+          for version, (vs_version, edk2_version, mingw_version) in windows_clang_versions.items():
+              supported[("windows-2022", f"vs-2022-clang-{version}")] = (
+                  "CLANGPDB", "", "vs-clangpdb", vs_version, "", ""
+              )
+              supported[("windows-2025", f"vs-2026-clang-{version}")] = (
+                  "CLANGPDB", "", "vs-clangpdb", vs_version, "", ""
+              )
+              supported[("windows-2025", f"edk2-clang-{version}")] = (
+                  "CLANGDWARF", "", "edk2-clang", "", edk2_version, ""
+              )
+              supported[("windows-2025", f"mingw-clang-{version}")] = (
+                  "CLANGDWARF", "", "llvm", "", "", mingw_version
+              )
+          configuration = (
+              os.environ["RUNNER_LABEL"],
+              os.environ["COMPILER_SELECTOR"],
+          )
+          if configuration not in supported:
+              raise SystemExit(
+                  "Unsupported runner/compiler combination. Choose the runner "
+                  "matching the compiler selector from the workflow inputs."
+              )
+          (
+              tool_chain_tag,
+              linux_host_compiler,
+              windows_installer,
+              vs_clang_llvm_version,
+              edk2_clang_version,
+              llvm_mingw_version,
+          ) = supported[configuration]
+
+          input_package_groups = json.loads(os.environ["DEFAULT_PACKAGE_LISTS"])
+          if not isinstance(input_package_groups, list) or any(
+              not isinstance(group, str) for group in input_package_groups
+          ):
+              raise SystemExit("default-package-lists must be a JSON array of strings.")
+
+          package_groups = []
+          seen_packages = set()
+          for group in input_package_groups:
+              packages = []
+              for package in next(csv.reader([group]), []):
+                  package = package.strip()
+                  if package and package not in seen_packages:
+                      packages.append(package)
+                      seen_packages.add(package)
+              if packages:
+                  package_groups.append(packages)
+
+          include = []
+          for index, packages in enumerate(package_groups, start=1):
+              package_label = "+".join(packages)
+              if len(package_label) > 80:
+                  package_label = f"{packages[0]}+{len(packages) - 1}-more"
+              include.append({
+                  "PackageList": ",".join(packages),
+                  "PackageLabel": package_label,
+                  "GroupIndex": index,
+                  "ArchList": "IA32,X64",
+              })
+          if not include:
+              print("No affected packages; skipping CodeQL analysis.")
+              include.append({
+                  "PackageList": "",
+                  "PackageLabel": "",
+                  "GroupIndex": 0,
+                  "ArchList": "IA32,X64",
+              })
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"matrix={json.dumps({'include': include})}", file=output)
+              print(f"has_packages={str(bool(package_groups)).lower()}", file=output)
+              print(f"tool_chain_tag={tool_chain_tag}", file=output)
+              print(f"linux_host_compiler={linux_host_compiler}", file=output)
+              print(f"windows_installer={windows_installer}", file=output)
+              print(f"vs_clang_llvm_version={vs_clang_llvm_version}", file=output)
+              print(f"edk2_clang_version={edk2_clang_version}", file=output)
+              print(f"llvm_mingw_version={llvm_mingw_version}", file=output)
+          print(
+              f"Selected {sum(len(group) for group in package_groups)} package(s) "
+              f"in {len(package_groups)} package group(s) for CodeQL."
+          )
+
+  analyze_windows:
+    name: CodeQL / ${{ inputs.compiler }} / group ${{ matrix.GroupIndex }} (${{ matrix.PackageLabel }}) / IA32 + X64
+    needs: plan_packages
+    if: startsWith(inputs.runner, 'windows-') && needs.plan_packages.outputs.has_packages == 'true'
+    runs-on: ${{ inputs.runner }}
     permissions:
       actions: read
       contents: read
       security-events: write
-
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - Package: "CryptoPkg"
-            ArchList: "IA32"
-          - Package: "CryptoPkg"
-            ArchList: "X64"
-          - Package: "DynamicTablesPkg"
-            ArchList: "IA32,X64"
-          - Package: "FatPkg"
-            ArchList: "IA32,X64"
-          - Package: "FmpDevicePkg"
-            ArchList: "IA32,X64"
-          - Package: "IntelFsp2Pkg"
-            ArchList: "IA32,X64"
-          - Package: "IntelFsp2WrapperPkg"
-            ArchList: "IA32,X64"
-          - Package: "ManageabilityPkg"
-            ArchList: "IA32,X64"
-          - Package: "MdeModulePkg"
-            ArchList: "IA32"
-          - Package: "MdeModulePkg"
-            ArchList: "X64"
-          - Package: "MdePkg"
-            ArchList: "IA32,X64"
-          - Package: "PcAtChipsetPkg"
-            ArchList: "IA32,X64"
-          - Package: "PrmPkg"
-            ArchList: "IA32,X64"
-          - Package: "SecurityPkg"
-            ArchList: "IA32,X64"
-          - Package: "ShellPkg"
-            ArchList: "IA32,X64"
-          - Package: "SourceLevelDebugPkg"
-            ArchList: "IA32,X64"
-          - Package: "StandaloneMmPkg"
-            ArchList: "IA32,X64"
-          - Package: "UefiCpuPkg"
-            ArchList: "IA32,X64"
-          - Package: "UnitTestFrameworkPkg"
-            ArchList: "IA32,X64"
-
+      matrix: ${{ fromJSON(needs.plan_packages.outputs.matrix) }}
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - uses: ./.github/actions/codeql-analysis
+        with:
+          package-list: ${{ matrix.PackageList }}
+          arch-list: ${{ matrix.ArchList }}
+          compiler: ${{ inputs.compiler }}
+          tool-chain-tag: ${{ needs.plan_packages.outputs.tool_chain_tag }}
+          linux-host-compiler: ${{ needs.plan_packages.outputs.linux_host_compiler }}
+          windows-installer: ${{ needs.plan_packages.outputs.windows_installer }}
+          vs-clang-llvm-version: ${{ needs.plan_packages.outputs.vs_clang_llvm_version }}
+          edk2-clang-version: ${{ needs.plan_packages.outputs.edk2_clang_version }}
+          llvm-mingw-version: ${{ needs.plan_packages.outputs.llvm_mingw_version }}
 
-    - name: Install Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: '3.11'
-        cache: 'pip'
-        cache-dependency-path: 'pip-requirements.txt'
-
-    - name: Use Git Long Paths on Windows
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        git config --system core.longpaths true
-
-    - name: Install/Upgrade pip Modules
-      run: pip install -r pip-requirements.txt --upgrade requests sarif-tools
-
-    - name: Determine CI Settings File Supported Operations
-      id: get_ci_file_operations
-      shell: python
-      run: |
-        import importlib
-        import os
-        import sys
-        from pathlib import Path
-        from edk2toolext.invocables.edk2_ci_setup import CiSetupSettingsManager
-        from edk2toolext.invocables.edk2_setup import SetupSettingsManager
-
-        # Find the repo CI Settings file
-        ci_settings_file = list(Path(os.environ['GITHUB_WORKSPACE']).rglob('.pytool/CISettings.py'))
-
-        # Note: At this point, submodules have not been pulled, only one CI Settings file should exist
-        if len(ci_settings_file) != 1 or not ci_settings_file[0].is_file():
-            print("::error title=Workspace Error!::Failed to find CI Settings file!")
-            sys.exit(1)
-
-        ci_settings_file = ci_settings_file[0]
-
-        # Try Finding the Settings class in the file
-        module_name = 'ci_settings'
-
-        spec = importlib.util.spec_from_file_location(module_name, ci_settings_file)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        try:
-            settings = getattr(module, 'Settings')
-        except AttributeError:
-            print("::error title=Workspace Error!::Failed to find Settings class in CI Settings file!")
-            sys.exit(1)
-
-        # Determine Which Operations Are Supported by the Settings Class
-        ci_setup_supported = issubclass(settings, CiSetupSettingsManager)
-        setup_supported = issubclass(settings, SetupSettingsManager)
-
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-            print(f'ci_setup_supported={str(ci_setup_supported).lower()}', file=fh)
-            print(f'setup_supported={str(setup_supported).lower()}', file=fh)
-
-    - name: Convert Arch to Log Format
-      id: convert_arch_hyphen
-      env:
-        ARCH_LIST: ${{ matrix.ArchList }}
-      shell: python
-      run: |
-        import os
-
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-            print(f'arch_list={os.environ["ARCH_LIST"].replace(",", "-")}', file=fh)
-
-    - name: Setup
-      if: steps.get_ci_file_operations.outputs.setup_supported == 'true'
-      run: stuart_setup -c .pytool/CISettings.py -t DEBUG -a ${{ matrix.ArchList }} TOOL_CHAIN_TAG=VS2026
-
-    - name: Upload Setup Log As An Artifact
-      uses: actions/upload-artifact@v7
-      if: (success() || failure()) && steps.get_ci_file_operations.outputs.setup_supported == 'true'
-      with:
-        name: ${{ matrix.Package }}-${{ steps.convert_arch_hyphen.outputs.arch_list }}-Setup-Log
-        path: |
-          **/SETUPLOG.txt
-          retention-days: 7
-        if-no-files-found: ignore
-
-    - name: CI Setup
-      if: steps.get_ci_file_operations.outputs.ci_setup_supported == 'true'
-      run: stuart_ci_setup -c .pytool/CISettings.py -t DEBUG -a ${{ matrix.ArchList }} TOOL_CHAIN_TAG=VS2026
-
-    - name: Upload CI Setup Log As An Artifact
-      uses: actions/upload-artifact@v7
-      if: (success() || failure()) && steps.get_ci_file_operations.outputs.ci_setup_supported == 'true'
-      with:
-        name: ${{ matrix.Package }}-${{ steps.convert_arch_hyphen.outputs.arch_list }}-CI-Setup-Log
-        path: |
-          **/CISETUP.txt
-          retention-days: 7
-        if-no-files-found: ignore
-
-    - name: Update
-      run: stuart_update -c .pytool/CISettings.py -t DEBUG -a ${{ matrix.ArchList }} TOOL_CHAIN_TAG=VS2026
-
-    - name: Upload Update Log As An Artifact
-      uses: actions/upload-artifact@v7
-      if: success() || failure()
-      with:
-        name: ${{ matrix.Package }}-${{ steps.convert_arch_hyphen.outputs.arch_list }}-Update-Log
-        path: |
-          **/UPDATE_LOG.txt
-        retention-days: 7
-        if-no-files-found: ignore
-
-    - name: Build Tools From Source
-      run: python BaseTools/Edk2ToolsBuild.py -t VS2026
-
-    - name: Find CodeQL Plugin Directory
-      id: find_dir
-      shell: python
-      run: |
-        import os
-        import sys
-        from pathlib import Path
-
-        # Find the plugin directory that contains the CodeQL plugin
-        plugin_dir = list(Path(os.environ['GITHUB_WORKSPACE']).rglob('BaseTools/Plugin/CodeQL'))
-
-        # This should only be found once
-        if len(plugin_dir) == 1:
-            plugin_dir = str(plugin_dir[0])
-
-            with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-                print(f'codeql_plugin_dir={plugin_dir}', file=fh)
-        else:
-            print("::error title=Workspace Error!::Failed to find CodeQL plugin directory!")
-            sys.exit(1)
-
-    - name: Get CodeQL CLI Cache Data
-      id: cache_key_gen
-      env:
-        CODEQL_PLUGIN_DIR: ${{ steps.find_dir.outputs.codeql_plugin_dir }}
-      shell: python
-      run: |
-        import os
-        import yaml
-
-        codeql_cli_ext_dep_name = 'codeqlcli_windows_ext_dep'
-        codeql_plugin_file = os.path.join(os.environ['CODEQL_PLUGIN_DIR'], codeql_cli_ext_dep_name + '.yaml')
-
-        with open (codeql_plugin_file) as pf:
-            codeql_cli_ext_dep = yaml.safe_load(pf)
-
-            cache_key_name = codeql_cli_ext_dep['name']
-            cache_key_version = codeql_cli_ext_dep['version']
-            cache_key = f'{cache_key_name}-{cache_key_version}'
-
-            codeql_plugin_cli_ext_dep_dir = os.path.join(os.environ['CODEQL_PLUGIN_DIR'], codeql_cli_ext_dep['name'].strip() + '_extdep')
-
-            with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-                print(f'codeql_cli_cache_key={cache_key}', file=fh)
-                print(f'codeql_cli_ext_dep_dir={codeql_plugin_cli_ext_dep_dir}', file=fh)
-
-    - name: Attempt to Load CodeQL CLI From Cache
-      id: codeqlcli_cache
-      uses: actions/cache@v6
-      with:
-        path: ${{ steps.cache_key_gen.outputs.codeql_cli_ext_dep_dir }}
-        key: ${{ steps.cache_key_gen.outputs.codeql_cli_cache_key }}
-
-    - name: Download CodeQL CLI
-      if: steps.codeqlcli_cache.outputs.cache-hit != 'true'
-      run: stuart_update -c .pytool/CISettings.py -t DEBUG -a ${{ matrix.ArchList }} TOOL_CHAIN_TAG=VS2026 --codeql
-
-    - name: Remove CI Plugins Irrelevant to CodeQL
-      shell: python
-      env:
-        CODEQL_PLUGIN_DIR: ${{ steps.find_dir.outputs.codeql_plugin_dir }}
-      run: |
-        import os
-        import shutil
-        from pathlib import Path
-
-        # Only these two plugins are needed for CodeQL
-        plugins_to_keep = ['CompilerPlugin']
-
-        plugin_dir = Path('.pytool/Plugin').absolute()
-        if plugin_dir.is_dir():
-            for dir in plugin_dir.iterdir():
-                if str(dir.stem) not in plugins_to_keep:
-                    shutil.rmtree(str(dir.absolute()), ignore_errors=True)
-
-    - name: CI Build
-      env:
-        STUART_CODEQL_PATH: ${{ steps.cache_key_gen.outputs.codeql_cli_ext_dep_dir }}
-      run: stuart_ci_build -c .pytool/CISettings.py -t DEBUG -p ${{ matrix.Package }} -a ${{ matrix.ArchList }} TOOL_CHAIN_TAG=VS2026 --codeql
-
-    - name: Build Cleanup
-      id: build_cleanup
-      shell: python
-      run: |
-        import os
-        import shutil
-        from pathlib import Path
-
-        dirs_to_delete = ['ia32', 'x64', 'aarch64']
-
-        def delete_dirs(path: Path):
-            if path.exists() and path.is_dir():
-                if path.name.lower() in dirs_to_delete:
-                    print(f'Removed {str(path)}')
-                    shutil.rmtree(path)
-                    return
-
-                for child_dir in path.iterdir():
-                    delete_dirs(child_dir)
-
-        build_path = Path(os.environ['GITHUB_WORKSPACE'], 'Build')
-        delete_dirs(build_path)
-
-    - name: Upload Build Logs As An Artifact
-      uses: actions/upload-artifact@v7
-      if: success() || failure()
-      with:
-        name: ${{ matrix.Package }}-${{ steps.convert_arch_hyphen.outputs.arch_list }}-Build-Logs
-        path: |
-          **/BUILD_REPORT.TXT
-          **/OVERRIDELOG.TXT
-          **/BUILDLOG_*.md
-          **/BUILDLOG_*.txt
-          **/CI_*.md
-          **/CI_*.txt
-        retention-days: 7
-        if-no-files-found: ignore
-
-    - name: Prepare Env Data for CodeQL Upload
-      id: env_data
-      env:
-        PACKAGE_NAME: ${{ matrix.Package }}
-      shell: python
-      run: |
-        import logging
-        import os
-        from edk2toollib.utility_functions import RunCmd
-        from io import StringIO
-        from pathlib import Path
-
-        package = os.environ['PACKAGE_NAME'].strip().lower()
-        directory_name = 'codeql-analysis-' + package + '-debug'
-        file_name = 'codeql-db-' + package + '-debug-0.sarif'
-        sarif_path = Path('Build', directory_name, file_name)
-
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-            if sarif_path.is_file():
-                emacs_file_path = sarif_path.with_name(sarif_path.stem + "-emacs.txt")
-                out_stream_buffer = StringIO()
-                exit_code = RunCmd("sarif", f"emacs {sarif_path} --output {emacs_file_path} --no-autotrim",
-                                   outstream=out_stream_buffer,
-                                   logging_level=logging.NOTSET)
-                print(f'upload_sarif_file=true', file=fh)
-                print(f'emacs_file_path={emacs_file_path}', file=fh)
-                print(f'sarif_file_path={sarif_path}', file=fh)
-            else:
-                print(f'upload_sarif_file=false', file=fh)
-
-    - name: Upload CodeQL Results (SARIF) As An Artifact
-      uses: actions/upload-artifact@v7
-      if: steps.env_data.outputs.upload_sarif_file == 'true'
-      with:
-        name: ${{ matrix.Package }}-${{ steps.convert_arch_hyphen.outputs.arch_list }}-CodeQL-SARIF
-        path: |
-          ${{ steps.env_data.outputs.emacs_file_path }}
-          ${{ steps.env_data.outputs.sarif_file_path }}
-        retention-days: 14
-        if-no-files-found: warn
-
-    - name: Upload CodeQL Results (SARIF) To GitHub Code Scanning
-      uses: github/codeql-action/upload-sarif@v4.37.4
-      if: steps.env_data.outputs.upload_sarif_file == 'true'
-      with:
-        # Path to SARIF file relative to the root of the repository.
-        sarif_file: ${{ steps.env_data.outputs.sarif_file_path }}
-        # Optional category for the results. Used to differentiate multiple results for one commit.
-        # Each package is a separate category.
-        category: ${{ matrix.Package }}
+  analyze_linux:
+    name: CodeQL / ${{ inputs.compiler }} / group ${{ matrix.GroupIndex }} (${{ matrix.PackageLabel }}) / IA32 + X64
+    needs: plan_packages
+    if: inputs.runner == 'ubuntu-24.04' && needs.plan_packages.outputs.has_packages == 'true'
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.linux-container-image }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan_packages.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Ensure safe directory for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: ./.github/actions/codeql-analysis
+        with:
+          package-list: ${{ matrix.PackageList }}
+          arch-list: ${{ matrix.ArchList }}
+          compiler: ${{ inputs.compiler }}
+          tool-chain-tag: ${{ needs.plan_packages.outputs.tool_chain_tag }}
+          linux-host-compiler: ${{ needs.plan_packages.outputs.linux_host_compiler }}
